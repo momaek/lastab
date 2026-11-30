@@ -1,6 +1,7 @@
 package appui
 
 import (
+	"fmt"
 	"runtime"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/momaek/lastab/internal/store"
 	"github.com/momaek/lastab/internal/theme"
+	"github.com/momaek/lastab/internal/todo"
 	"github.com/momaek/lastab/internal/ui/keys"
 	"github.com/momaek/lastab/locales"
 )
@@ -87,10 +89,21 @@ func (a *App) sidebarItem(c *ui.Context, i int, t *Tab, now time.Time, loc strin
 		item.Background(p.Chrome)
 	}
 	item.Children(func() {
+		// A to-do list stands out from the text around it: its mark in the
+		// accent (green once every item is done) and its progress by the time.
+		isTodo := t.kind == store.KindTodo
+		var prog todo.Progress
+		if isTodo {
+			prog = todo.Count(todo.Parse(t.Body()))
+		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				if t.kind == store.KindTodo {
-					ui.Icon(c, iconTodo).Size(13, 13).TextColor(p.Muted)
+				if isTodo {
+					mark := a.acc.Accent
+					if prog.Total > 0 && prog.Done == prog.Total {
+						mark = p.OkDot
+					}
+					ui.Icon(c, iconTodo).Size(13, 13).TextColor(mark)
 				}
 				col := p.Text2
 				if active {
@@ -106,7 +119,13 @@ func (a *App) sidebarItem(c *ui.Context, i int, t *Tab, now time.Time, loc strin
 			if c.Modifiers()&ui.Alt != 0 {
 				when = exactTime(now, t.touchedAt, loc)
 			}
-			ui.Text(c, when).FontSize(11.5).TextColor(p.Faint).FontFeatures("tnum").SingleLine()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, when).FontSize(11.5).TextColor(p.Faint).FontFeatures("tnum").SingleLine().Shrink(1)
+				if isTodo && prog.Total > 0 {
+					ui.Text(c, fmt.Sprintf("%d/%d", prog.Done, prog.Total)).FontSize(11.5).
+						TextColor(p.Muted).FontFeatures("tnum").SingleLine()
+				}
+			})
 		})
 		show := active || hovered
 		cl := ui.ButtonBase(c.Key("close")).Row().AlignItems(ui.Center).Justify(ui.Center).Size(20, 20).Radius(4).Label(locales.CloseTab()).
