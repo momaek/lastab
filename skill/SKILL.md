@@ -3,7 +3,7 @@ name: lastab
 description: Read the user's Lastab snippets (plain-text notes, commands, JSON, to-do lists they pasted or typed in the Lastab app), and rename a snippet's title when the user asks. Use when the user refers to something they wrote, pasted or edited earlier ("the curl I had", "my release checklist", "what I noted this morning"), or asks to name or rename one.
 ---
 
-<!-- lastab-skill-version: 2 (Lastab offers "Reinstall" when the version it ships is higher) -->
+<!-- lastab-skill-version: 3 (Lastab offers "Reinstall" when the version it ships is higher) -->
 
 # Lastab
 
@@ -37,6 +37,7 @@ lastab status
 | Code | Meaning |
 | --- | --- |
 | 0 | OK |
+| 1 | Internal error (the message says what failed) |
 | 2 | Bad arguments |
 | 3 | The user turned agent access, or renaming, off in Lastab's settings: tell them, don't retry |
 | 4 | No snippet with that ID, or the prefix matches several |
