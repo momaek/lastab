@@ -167,10 +167,4 @@ git tag v0.1.2 && git push origin v0.1.2
 
 ### Docs
 
-The design docs are in Chinese:
-
-- [Requirements](docs/requirements/Lastab-需求说明-v0.5.md)
-- [Development guide](docs/requirements/Lastab-开发文档-v0.1.md): architecture, storage, module design, platform differences
-- [Development plan](docs/requirements/Lastab-开发计划-v0.1.md)
-- [Acceptance checklist](docs/acceptance.md)
-- [UI design](design/README.md) and [brand marks](design/brand/README.md)
+The code, its tests and [`AGENTS.md`](AGENTS.md) are the reference. The design canvas is in `design/canvas/`, the colors in `design/tokens.json`, and the brand marks in `design/brand/` (made by `gen.mjs`; don't edit the SVGs by hand). The earlier requirements, development guide, plan and acceptance checklist are in the git history before this change.

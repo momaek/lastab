@@ -167,8 +167,4 @@ git tag v0.1.2 && git push origin v0.1.2
 
 ### 文档
 
-- [需求说明](docs/requirements/Lastab-需求说明-v0.5.md)
-- [开发文档](docs/requirements/Lastab-开发文档-v0.1.md)：架构、存储、各模块设计、平台差异
-- [开发计划](docs/requirements/Lastab-开发计划-v0.1.md)
-- [验收对照](docs/acceptance.md)
-- [UI 设计](design/README.md)与[品牌标志](design/brand/README.md)
+以代码、测试和 [`AGENTS.md`](AGENTS.md) 为准。设计画布在 `design/canvas/`，颜色在 `design/tokens.json`，品牌标志在 `design/brand/`（由 `gen.mjs` 生成，不要手改 SVG）。早先的需求说明、开发文档、开发计划与验收对照可在本次改动之前的 git 历史中找到。

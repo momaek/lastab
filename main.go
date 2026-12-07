@@ -1,5 +1,7 @@
 // Command Lastab is the desktop app: a resident window of plain-text
-// snippets that keeps everything typed into it.
+// snippets that keeps everything typed into it. Its whole interface is
+// MyGo's native UI, with no WebView: windows open at once, and the system's
+// smart quotes and dashes never reach the editor.
 package main
 
 import (
