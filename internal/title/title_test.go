@@ -51,3 +51,13 @@ func TestClean(t *testing.T) {
 		}
 	}
 }
+
+// A URL's password never shows in a title, automatic or an agent's.
+func TestTitleHidesURLPassword(t *testing.T) {
+	const body = "postgres://admin:hunter2pass@db.internal:5432/app"
+	for name, got := range map[string]string{"Make": Make(Text, body), "Clean": Clean(body)} {
+		if strings.Contains(got, "hunter2pass") || !strings.HasPrefix(got, "postgres://admin:"+redact.Mask+"@db") {
+			t.Errorf("%s(%q) = %q", name, body, got)
+		}
+	}
+}
