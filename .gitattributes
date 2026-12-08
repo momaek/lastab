@@ -1,2 +1,6 @@
 # Golden files are compared byte for byte; keep LF on Windows checkouts.
 internal/todo/testdata/** -text
+# SKILL.md is embedded and installed as is, and skill/testdata holds its
+# checksum: the same bytes on every platform.
+skill/SKILL.md -text
+skill/testdata/** -text
