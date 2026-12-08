@@ -45,7 +45,7 @@ func hex(s string) rgba {
 	return rgba{v[0], v[1], v[2], 1}
 }
 
-// Brand colours, as in design/brand/README.md.
+// Brand colours, the same as design/brand/gen.mjs's (TestColorsMatchBrand).
 var (
 	ink         = hex("#1C1C1A")
 	white       = hex("#FFFFFF")

@@ -1,6 +1,8 @@
 // Package store opens lastab.db and reads and writes snippets, versions,
 // the workspace and settings. It does not depend on MyGo: the lastab CLI
-// uses it too, read-only.
+// uses it too, read-only. It uses modernc.org/sqlite rather than MyGo's
+// SQLite plugin, a native module loaded from the app's resources, so the
+// CLI opens the database without the app and with the same FTS5 trigram.
 package store
 
 import (

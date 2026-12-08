@@ -43,6 +43,10 @@ var rules = []rule{
 	{re: regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), lits: []string{"AKIA", "ASIA"}},
 	{re: regexp.MustCompile(`\bAIza[0-9A-Za-z\-_]{35}\b`), lits: []string{"AIza"}},
 	{re: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), lits: []string{"eyJ"}},
+	// A URL's password, scheme://user:password@host: keep the rest of the
+	// URL. The host starts after the last '@', so a password may hold '@'
+	// or ':'; '/', '?' and '#' end the user info, as in a URL.
+	{re: regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#@:]+:([^\s/?#]+)@[^\s/?#@]+`), group: 1, lits: []string{"://"}},
 }
 
 // fold maps s so that a (?i) match of a lower-case ASCII literal in s is a

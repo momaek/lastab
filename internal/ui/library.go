@@ -888,12 +888,9 @@ func (a *App) confirmDelete(c *ui.Context, anchor ui.Element, it *libItem) {
 				}
 				ok := ui.ButtonBase(c.Key("confirm")).Height(32).Padding(0, 12).Radius(8).
 					Background(p.Danger).Label(locales.DeleteSnippet())
-				onDanger := ui.Hex("#FFFFFF")
-				if c.Theme().Dark {
-					onDanger = p.Bg
-				}
 				ok.Children(func() {
-					ui.Text(c, locales.DeleteSnippet()).FontSize(13).FontWeight(500).TextColor(onDanger)
+					// InvText: white on the light danger red, the page color on the dark one.
+					ui.Text(c, locales.DeleteSnippet()).FontSize(13).FontWeight(500).TextColor(p.InvText)
 				})
 				if ok.Clicked() {
 					a.DeleteSelected()

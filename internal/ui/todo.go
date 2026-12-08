@@ -64,6 +64,8 @@ type todoList struct {
 // todoDrag is an open item being dragged by its grip. Once the pointer
 // moved a few DIPs the item lifts: it follows the pointer, smaller and
 // tilted, over the others, which part around a line where it would drop.
+// Not ui.ListState.Reorder: its drop line is always the accent color and it
+// doesn't report where a drag would drop, which this design needs.
 type todoDrag struct {
 	id     int
 	pressY float32 // the pointer as the press began, in the column

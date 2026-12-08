@@ -8,7 +8,7 @@ name: Release
 # builds still succeed: the macOS app is signed ad hoc (Gatekeeper blocks it
 # on other Macs) and the Windows installers are unsigned (SmartScreen warns).
 #
-# Secrets (all optional; see the development doc, section 10.2):
+# Secrets (all optional; how each is used is in the steps below and in scripts/build):
 #   MACOS_CERTIFICATE             base64 of the "Developer ID Application" .p12, with its key
 #   MACOS_CERTIFICATE_PASSWORD    the .p12's password
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD   notarization (an app-specific password)

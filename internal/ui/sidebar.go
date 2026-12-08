@@ -15,7 +15,9 @@ import (
 	"github.com/momaek/lastab/locales"
 )
 
-// SidebarWidth is the width of the list of open snippets.
+// SidebarWidth is the width of the list of open snippets. Open snippets
+// are a vertical list rather than a tab strip: past about 20, horizontal
+// tabs shrink to a few characters and can't be told apart.
 const SidebarWidth = 232
 
 // ToggleSidebar shows or hides the list of open snippets.

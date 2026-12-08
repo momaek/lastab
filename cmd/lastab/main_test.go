@@ -122,6 +122,22 @@ func TestListSearchRead(t *testing.T) {
 	}
 }
 
+// A URL's password is masked in list previews and read bodies.
+func TestURLPasswordMasked(t *testing.T) {
+	dir, st := setup(t, true)
+	ctx := context.Background()
+	sn, err := st.CreateSnippet(ctx, store.KindText, "postgres://admin:hunter2pass@db.internal:5432/app", 0)
+	must(t, err)
+	_, m := cli(t, dir, "list")
+	if p := m["snippets"].([]any)[0].(map[string]any)["preview"].(string); strings.Contains(p, "hunter2pass") || !strings.Contains(p, "db.internal:5432/app") {
+		t.Errorf("preview %q", p)
+	}
+	_, m = cli(t, dir, "read", sn.ID)
+	if b := m["body"].(string); m["redacted"] != true || strings.Contains(b, "hunter2pass") || !strings.Contains(b, "db.internal:5432/app") {
+		t.Errorf("read %v", m)
+	}
+}
+
 func TestRetitle(t *testing.T) {
 	dir, st := setup(t, true)
 	ctx := context.Background()

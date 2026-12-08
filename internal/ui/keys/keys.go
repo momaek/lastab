@@ -101,20 +101,37 @@ func Display(acc, goos string) string {
 				mods[j], mods[j-1] = mods[j-1], mods[j]
 			}
 		}
-		switch strings.ToLower(key) {
-		case "enter", "return":
-			key = "↵"
-		case "backspace":
-			key = "⌫"
-		case "up":
-			key = "↑"
-		case "down":
-			key = "↓"
-		}
-		return strings.Join(mods, "") + strings.ToUpper(key)
+		return strings.Join(mods, "") + keyName(key, macKeys)
 	}
-	return strings.Join(append(mods, strings.ToUpper(key)), "+")
+	return strings.Join(append(mods, keyName(key, winKeys)), "+")
 }
+
+// keyName is how a menu shows a key: its name from names, or the key in
+// upper case. An empty key is the "+" of an accelerator such as "Ctrl++".
+func keyName(key string, names map[string]string) string {
+	if key == "" {
+		return "+"
+	}
+	if n, ok := names[strings.ToLower(key)]; ok {
+		return n
+	}
+	return strings.ToUpper(key)
+}
+
+// Named keys as macOS menus and Windows show them. Backspace and Delete
+// are different keys: ⌫ deletes backward, ⌦ (Windows' Del) forward.
+var (
+	macKeys = map[string]string{
+		"space": "Space", "enter": "↵", "return": "↵", "backspace": "⌫", "delete": "⌦", "del": "⌦",
+		"tab": "⇥", "escape": "⎋", "esc": "⎋", "up": "↑", "down": "↓", "left": "←", "right": "→",
+		"pageup": "⇞", "pagedown": "⇟", "home": "↖", "end": "↘", "plus": "+",
+	}
+	winKeys = map[string]string{
+		"space": "Space", "enter": "Enter", "return": "Enter", "backspace": "Backspace", "delete": "Del", "del": "Del",
+		"tab": "Tab", "escape": "Esc", "esc": "Esc", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+		"pageup": "PgUp", "pagedown": "PgDn", "home": "Home", "end": "End", "plus": "+",
+	}
+)
 
 // Settings opens the settings page. It is fixed, not customizable.
 const Settings Action = "settings"

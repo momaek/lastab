@@ -16,6 +16,13 @@ func TestMasks(t *testing.T) {
 		{"AKIAABCDEFGHIJKLMNOP", Mask},
 		{"x sk-ant-api03-abcdefghijklmnopqrst y", "x " + Mask + " y"},
 		{"jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N", "jwt " + Mask},
+		// URL passwords: the rest of the URL stays readable.
+		{"postgres://admin:hunter2pass@db.internal:5432/app", "postgres://admin:" + Mask + "@db.internal:5432/app"},
+		{"curl https://bob:s3cretPw@api.x.dev/v2/items", "curl https://bob:" + Mask + "@api.x.dev/v2/items"},
+		{"mongodb+srv://app:Pa55word@cluster0.mongodb.net/db?retryWrites=true", "mongodb+srv://app:" + Mask + "@cluster0.mongodb.net/db?retryWrites=true"},
+		{"mysql://root:p@ss:w0rd@localhost:3306/db", "mysql://root:" + Mask + "@localhost:3306/db"},
+		{"two: ftp://a:pw1x@h1/ and sftp://b:pw2y@h2/", "two: ftp://a:" + Mask + "@h1/ and sftp://b:" + Mask + "@h2/"},
+		{"REDIS_URL=redis://default:abcd1234@cache:6379/0", "REDIS_URL=redis://default:" + Mask + "@cache:6379/0"},
 	}
 	for _, c := range cases {
 		got, ok := Text(c.in)
@@ -43,6 +50,14 @@ func TestNoFalsePositives(t *testing.T) {
 		"password reset flow needs review",
 		"task-list: secret santa",
 		"sk-short",
+		// URLs without a password.
+		"mailto:alice@example.com",
+		"git clone git@github.com:org/repo.git",
+		"https://user@example.com/no-password",
+		"http://localhost:8080/a:b@c",
+		"https://x.dev/?redirect=http://y.dev",
+		"https://:@example.com/",
+		"https://x.dev:8443/search?q=a:b@c.com",
 	} {
 		if got, ok := Text(in); ok {
 			t.Errorf("Text(%q) masked: %q", in, got)

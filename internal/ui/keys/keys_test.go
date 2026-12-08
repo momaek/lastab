@@ -9,6 +9,26 @@ func TestDisplay(t *testing.T) {
 		{"Ctrl+Alt+N", "darwin", "⌃⌥N"},
 		{"CmdOrCtrl+`", "darwin", "⌘`"},
 		{"Ctrl+Shift+Y", "windows", "Ctrl+Shift+Y"},
+		{"CmdOrCtrl+k", "darwin", "⌘K"},
+		// Named keys.
+		{"Alt+Left", "darwin", "⌥←"},
+		{"alt+LEFT", "windows", "Alt+Left"},
+		{"Ctrl+Space", "darwin", "⌃Space"},
+		{"Ctrl+Space", "windows", "Ctrl+Space"},
+		{"CmdOrCtrl+Backspace", "darwin", "⌘⌫"},
+		{"CmdOrCtrl+Delete", "darwin", "⌘⌦"},
+		{"CmdOrCtrl+Delete", "windows", "Ctrl+Del"},
+		{"Ctrl+Escape", "darwin", "⌃⎋"},
+		{"CmdOrCtrl+Esc", "windows", "Ctrl+Esc"},
+		{"CmdOrCtrl+Tab", "darwin", "⌘⇥"},
+		{"Ctrl+Alt+PageDown", "darwin", "⌃⌥⇟"},
+		{"Ctrl+PageUp", "windows", "Ctrl+PgUp"},
+		{"CmdOrCtrl+Home", "darwin", "⌘↖"},
+		{"CmdOrCtrl+End", "windows", "Ctrl+End"},
+		{"CmdOrCtrl+Return", "windows", "Ctrl+Enter"},
+		{"CmdOrCtrl+Plus", "darwin", "⌘+"},
+		{"Ctrl++", "windows", "Ctrl++"},
+		{"Alt+F12", "darwin", "⌥F12"},
 	}
 	for _, c := range cases {
 		if got := Display(c.acc, c.goos); got != c.want {

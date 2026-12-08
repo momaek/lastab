@@ -19,9 +19,8 @@ const (
 	SettingTray        = "tray"
 	SettingOpenAtLogin = "openAtLogin"
 	SettingAgentAccess = "agent.access"
-	SettingAgentMask   = "agent.mask"
-	SettingAgentRaw    = "agent.allowRaw"
-	SettingAgentRename = "agent.rename" // agents may rename titles: lastab retitle
+	SettingAgentRaw    = "agent.allowRaw" // Settings' "mask secrets" is its inverse
+	SettingAgentRename = "agent.rename"   // agents may rename titles: lastab retitle
 )
 
 // GetSetting decodes a setting's JSON value into v and reports whether it
