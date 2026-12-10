@@ -66,7 +66,7 @@ func (h *harness) undo() {
 func (h *harness) clickText(s string) {
 	h.t.Helper()
 	r := h.rowOf(s)
-	h.tt.ClickAt(r.X+64, r.Y+r.H/2)
+	h.tt.ClickAt(ui.Point{X: r.X + 64, Y: r.Y + r.H/2})
 	h.tt.Frame()
 }
 
@@ -285,12 +285,12 @@ func TestTodoDoneGroupCollapses(t *testing.T) {
 	}
 	h.tt.Click("Done 1")
 	h.tt.Frame()
-	if _, ok := h.tt.Access("Done: a"); ok {
+	if _, ok := h.tt.AccessNamed("Done: a"); ok {
 		t.Errorf("collapsed group still shows its items")
 	}
 	h.tt.Click("Done 1")
 	h.tt.Frame()
-	if _, ok := h.tt.Access("Done: a"); !ok {
+	if _, ok := h.tt.AccessNamed("Done: a"); !ok {
 		t.Errorf("expanded group does not show its items")
 	}
 }
@@ -375,7 +375,7 @@ func (h *harness) rowOf(text string) ui.Rect {
 	l := h.app.Active().todo
 	for _, it := range l.items {
 		if it.text == text {
-			if r, ok := l.rowBox[it.id]; ok {
+			if r, ok := l.rowBox(it.id); ok {
 				return r
 			}
 		}
@@ -390,19 +390,19 @@ func (h *harness) dragGrip(text string, y float32) (x float32) {
 	h.t.Helper()
 	r := h.rowOf(text)
 	x, from := r.X+8, r.Y+r.H/2
-	h.tt.Move(x, from)
+	h.tt.MoveTo(ui.Point{X: x, Y: from})
 	h.tt.Frame()
-	h.tt.Press(x, from)
+	h.tt.Press(ui.Point{X: x, Y: from}, 0)
 	h.tt.Frame()
 	step := float32(6)
 	if y < from {
 		step = -step
 	}
 	for at := from; (step < 0 && at > y) || (step > 0 && at < y); at += step {
-		h.tt.Move(x, at)
+		h.tt.MoveTo(ui.Point{X: x, Y: at})
 		h.tt.Frame()
 	}
-	h.tt.Move(x, y)
+	h.tt.MoveTo(ui.Point{X: x, Y: y})
 	h.tt.Frame()
 	return x
 }
@@ -418,7 +418,7 @@ func TestTodoDragReorders(t *testing.T) {
 		t.Fatalf("drag %+v", d)
 	}
 	h.wantBody("- [ ] a\n- [ ] b\n- [ ] c") // nothing moved yet
-	h.tt.Release(x, ra.Y+4)
+	h.tt.Release(ui.Point{X: x, Y: ra.Y + 4})
 	h.tt.Frame()
 	h.tt.Frame()
 	h.wantBody("- [ ] c\n- [ ] a\n- [ ] b")
@@ -432,7 +432,7 @@ func TestTodoDragReorders(t *testing.T) {
 	if d := h.app.Active().todo.drag; d == nil || d.to != 2 {
 		t.Fatalf("drag %+v", d)
 	}
-	h.tt.Release(x, rb.Y+rb.H+20)
+	h.tt.Release(ui.Point{X: x, Y: rb.Y + rb.H + 20})
 	h.tt.Frame()
 	h.tt.Frame()
 	h.wantBody("- [ ] a\n- [ ] b\n- [ ] c")
@@ -447,7 +447,7 @@ func TestTodoDragEscapeCancels(t *testing.T) {
 	if d := h.app.Active().todo.drag; d == nil || d.active {
 		t.Fatalf("Escape did not put it back: %+v", d)
 	}
-	h.tt.Release(x, ra.Y+4)
+	h.tt.Release(ui.Point{X: x, Y: ra.Y + 4})
 	h.tt.Frame()
 	h.tt.Frame()
 	h.wantBody("- [ ] a\n- [ ] b\n- [ ] c")
@@ -456,7 +456,7 @@ func TestTodoDragEscapeCancels(t *testing.T) {
 func TestTodoGripClickDoesNotMove(t *testing.T) {
 	h := newTodo(t, "a", "b")
 	r := h.rowOf("b")
-	h.tt.ClickAt(r.X+8, r.Y+r.H/2)
+	h.tt.ClickAt(ui.Point{X: r.X + 8, Y: r.Y + r.H/2})
 	h.tt.Frame()
 	h.tt.Frame()
 	h.wantBody("- [ ] a\n- [ ] b")
@@ -487,7 +487,7 @@ func TestTodoSnapshots(t *testing.T) {
 		}
 		h := newHarness(t, "")
 		h.tt.SetDark(dark)
-		h.tt.SetSize(1200, 760)
+		h.tt.Resize(1200, 760)
 		h.tt.Type("curl -X POST 'https://api.staging.example.com/v2/orders/search'")
 		h.settle()
 		h.tt.Key(ui.Cmd, ui.KeyT)
@@ -498,7 +498,7 @@ func TestTodoSnapshots(t *testing.T) {
 			"- [ ] Tell support the release window: Wed 22:00")
 		h.settle()
 		r := h.rowOf("Confirm staging-b regression passed")
-		h.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		h.tt.Frame()
 		save(name+"-todo", h.tt)
 
@@ -509,7 +509,7 @@ func TestTodoSnapshots(t *testing.T) {
 		h.tt.Frame()
 		save(name+"-todo-dragging", h.tt)
 		h.tt.Key(0, ui.KeyEscape)
-		h.tt.Release(x, first.Y+first.H-6)
+		h.tt.Release(ui.Point{X: x, Y: first.Y + first.H - 6})
 		h.tt.Frame()
 
 		h.app.Active().todo.focusOn(draftID, -1)
@@ -527,12 +527,12 @@ func TestTodoDragOnTextSelects(t *testing.T) {
 	ra, _ := h.tt.Find("alpha")
 	rb, _ := h.tt.Find("beta")
 	x := rb.X + 80
-	h.tt.Press(x, rb.Y+rb.H/2)
+	h.tt.Press(ui.Point{X: x, Y: rb.Y + rb.H/2}, 0)
 	for y := rb.Y + rb.H/2; y > ra.Y+4; y -= 6 {
-		h.tt.Move(x, y)
+		h.tt.MoveTo(ui.Point{X: x, Y: y})
 		h.tt.Frame()
 	}
-	h.tt.Release(x, ra.Y+4)
+	h.tt.Release(ui.Point{X: x, Y: ra.Y + 4})
 	h.tt.Frame()
 	h.wantBody("- [ ] alpha\n- [ ] beta")
 }

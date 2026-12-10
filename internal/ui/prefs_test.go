@@ -76,14 +76,14 @@ func (f *fakePlatform) ApplyShortcuts(t map[keys.Action]string) error {
 
 // clickRole clicks the control with a role and accessible name, where a
 // text of the same name comes first, as a switch beside its label.
-func (h *harness) clickRole(role ui.Role, name string) {
+func (h *harness) clickRole(role ui.AccessRole, name string) {
 	h.t.Helper()
 	info, ok := h.tt.AccessByRole(role, name)
 	if !ok {
 		h.t.Fatalf("no %v named %q", role, name)
 	}
 	b := info.Bounds
-	h.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 }
 
 func setting[T any](t *testing.T, st *store.Store, key string) T {
@@ -225,7 +225,7 @@ func TestShortcutErrors(t *testing.T) {
 	}
 	h.plat.applyErr = nil
 	h.app.SetShortcut(keys.CopyAll, "CmdOrCtrl+Alt+C")
-	h.tt.SetSize(900, 1400) // the button is below the rows
+	h.tt.Resize(900, 1400) // the button is below the rows
 	if err := h.tt.Click("Reset all to defaults"); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestAgentRenameSettingAndUndo(t *testing.T) {
 		t.Fatalf("tab title %q", got)
 	}
 
-	h.tt.SetSize(1000, 1400) // the log is below the install rows
+	h.tt.Resize(1000, 1400) // the log is below the install rows
 	h.app.OpenSettings(secAgent)
 	h.tt.Frame()
 	all := strings.Join(h.tt.Texts(), "|")

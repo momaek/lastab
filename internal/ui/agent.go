@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/momaek/lastab/internal/install"
@@ -36,7 +37,7 @@ func (a *App) loadInstallStatus() {
 	if plat == nil {
 		return
 	}
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		cli, sk := plat.CLIStatus(), plat.SkillStatus()
 		return func() {
 			if !a.prefs.cli.busy {
@@ -74,7 +75,8 @@ func (a *App) runInstall(item int, admin bool) {
 		return
 	}
 	r.busy, r.err, r.admin, r.justOK = true, "", admin, false
-	a.d.Async(func() func() {
+	a.changed()
+	a.async(func() func() {
 		var st install.Status
 		var err error
 		if item == itemCLI {
@@ -146,131 +148,139 @@ func hasDirPrefix(p, dir string) bool {
 
 // agentInstall is the Install group of Agent access: the command and the
 // skill, each with its state and button, then how other agents call it.
-func (a *App) agentInstall(c *ui.Context) {
-	p := a.pal
-	pg := &a.prefs
-	if !pg.installLoaded {
-		pg.installLoaded = true
-		a.loadInstallStatus()
-	}
-	ui.Column(c.Key("install")).AlignItems(ui.Stretch).Gap(8).Margin(8, 0, 0, 0).Children(func() {
-		ui.Text(c, locales.InstallHeading()).FontSize(13).FontWeight(600).Role(ui.RoleHeading)
-		ui.Column(c.Key("items")).AlignItems(ui.Stretch).Radius(12).Border(1, p.Line).Children(func() {
-			a.installItem(c, itemCLI)
-			a.installItem(c, itemSkill)
+func (a *App) agentInstall() {
+	ui.Column().Style(s.Align(s.Stretch), s.Gap(8), s.Margin(8, 0, 0, 0)).Children(func() {
+		ui.Text(locales.InstallHeading()).Style(s.FontSize(13), s.FontWeight(s.Semibold)).Role(ui.RoleHeading)
+		ui.Column().Style(s.Align(s.Stretch), s.Radius(12), s.BorderWidth(1), s.BorderColor(p.Line)).Children(func() {
+			a.installItem(itemCLI)
+			a.installItem(itemSkill)
 		})
-		ui.Column(c).Gap(4).Children(func() {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, locales.AgentOther()).FontSize(12).TextColor(p.Muted)
-				ui.Text(c, `lastab search "curl staging" --since 1d --json`).Font(monoFont).FontFeatures(monoFeatures...).FontSize(12).
-					TextColor(p.Text).Selectable()
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ui.Text(locales.AgentOther()).Style(s.FontSize(12), muted)
+				ui.Text(`lastab search "curl staging" --since 1d --json`).Style(mono, s.FontSize(12), s.TextColor(p.Text)).Selectable()
 			})
-			ui.Text(c, locales.AgentJSONNote()).FontSize(12).LineHeight(1.5).TextColor(p.Muted)
+			ui.Text(locales.AgentJSONNote()).Style(s.FontSize(12), s.LineHeight(1.5), muted)
 		})
 	})
 }
 
-func (a *App) installItem(c *ui.Context, item int) {
-	p := a.pal
-	r := a.rowOf(item)
+// installShows is what an install item shows.
+type installShows struct {
+	busy, failed bool
+	state        install.State
+	needsPath    bool
+	justOK       bool
+}
+
+func (a *App) installItem(item int) {
+	r := func() *installRow { return a.rowOf(item) }
 	cli := item == itemCLI
-	key, title, path := "skill", "Claude Code Skill", displayPath(r.st.Path)
+	title := "Claude Code Skill"
 	if cli {
-		key, title = "cli", locales.CliTool()
-		if v := a.appVersion(); v != "" && path != "" {
-			path += " · v" + v
-		}
+		title = locales.CliTool()
 	}
-	retry := func() { a.runInstall(item, r.admin) }
-	col := ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(8).Padding(12, 16).Role(ui.RoleGroup).Label(title)
+	path := func() string {
+		a.follow()
+		p := displayPath(r().st.Path)
+		if v := a.appVersion(); cli && v != "" && p != "" {
+			p += " · v" + v
+		}
+		return p
+	}
+	shows := func() installShows {
+		a.follow()
+		x := r()
+		return installShows{busy: x.busy, failed: x.err != "", state: x.st.State, needsPath: x.st.NeedsPath, justOK: x.justOK}
+	}
+	col := ui.Column().Style(s.Align(s.Stretch), s.Gap(8), s.Padding(12, 16)).Role(ui.RoleGroup).Label(title)
 	if cli {
-		col.BorderWidth(0, 0, 1, 0).BorderColor(p.LineSoft)
+		col.Style(s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.LineSoft))
 	}
 	col.Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(13).FontWeight(500)
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Medium))
 					if cli {
-						ui.Text(c, "lastab").Font(monoFont).FontFeatures(monoFeatures...).FontSize(13)
+						ui.Text("lastab").Style(mono, s.FontSize(13))
 					}
 				})
-				ui.Text(c, path).Font(monoFont).FontFeatures(monoFeatures...).FontSize(11.5).TextColor(p.Muted).Selectable()
+				ui.Text(path).Style(mono, small115, muted).Selectable()
 			})
+			ui.DynamicOn(shows, func(k installShows) {
+				switch {
+				case k.busy:
+					a.installButton(locales.Installing(), true)
+				case k.failed:
+					// The alert below holds Retry.
+				case k.state == install.Installed:
+					ui.Text(locales.Installed()).Style(small115, s.LineHeight(20.0/11.5), s.Padding(0, 8), s.Radius(4),
+						s.Background(p.OkBg), s.TextColor(p.OkText)).Role(ui.RoleStatus)
+					if cli {
+						a.outlineButton(locales.Reinstall(), "").Style(s.Height(28)).OnClick(func() { a.runInstall(item, false) })
+					}
+				case k.state == install.Outdated:
+					a.outlineButton(locales.Reinstall(), "").Style(s.Height(28)).OnClick(func() { a.runInstall(item, false) })
+				default:
+					label := locales.InstallSkill()
+					if cli {
+						label = locales.InstallCLI()
+					}
+					a.installButton(label, false).OnClick(func() { a.runInstall(item, false) })
+				}
+			})
+		})
+		ui.DynamicOn(shows, func(k installShows) {
+			if k.busy {
+				return
+			}
+			note := func(text string) {
+				ui.Text(text).Style(s.FontSize(12), s.LineHeight(1.5), muted)
+			}
 			switch {
-			case r.busy:
-				a.installButton(c, "busy", locales.Installing(), true)
-			case r.err != "":
-				// The alert below holds Retry.
-			case r.st.State == install.Installed:
-				ui.Text(c, locales.Installed()).FontSize(11.5).LineHeight(20.0/11.5).Padding(0, 8).Radius(4).
-					Background(p.OkBg).TextColor(p.OkText).Role(ui.RoleStatus)
-				if cli && a.outlineButton(c, "reinstall", locales.Reinstall(), "").Height(28).Clicked() {
-					a.runInstall(item, false)
-				}
-			case r.st.State == install.Outdated:
-				if a.outlineButton(c, "reinstall", locales.Reinstall(), "").Height(28).Clicked() {
-					a.runInstall(item, false)
-				}
-			default:
-				label := locales.InstallSkill()
-				if cli {
-					label = locales.InstallCLI()
-				}
-				if a.installButton(c, "install", label, false).Clicked() {
-					a.runInstall(item, false)
-				}
+			case k.failed:
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(8, 12), s.Radius(4), s.Background(p.DangerBg)).
+					Role(ui.RoleAlert).Children(func() {
+					ui.Icon(iconInfo).Style(s.Size(14, 14), s.TextColor(p.Danger))
+					ui.Text(r().err).Style(s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(p.Danger), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+					a.outlineButton(locales.Retry(), "").Style(s.Height(28)).OnClick(func() { a.runInstall(item, r().admin) })
+				})
+			case k.state == install.Outdated && cli:
+				note(locales.CliOutdated())
+			case k.state == install.Outdated:
+				note(locales.SkillOutdated())
+			case cli && k.state == install.Installed && k.needsPath:
+				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Text(locales.CliNeedsPath(displayPath(filepath.Dir(r().st.Path)))).
+						Style(s.FontSize(12), s.LineHeight(1.5), muted, s.Grow(1), s.Shrink(1), s.MinWidth(0))
+					if runtime.GOOS == "darwin" {
+						a.outlineButton(locales.InstallAsAdmin(), "").Style(s.Height(28)).OnClick(func() { a.runInstall(item, true) })
+					}
+				})
+			case cli && k.justOK && runtime.GOOS == "windows":
+				note(locales.CliNewTerminal())
 			}
 		})
-		if r.busy {
-			return
-		}
-		note := func(s string) {
-			ui.Text(c, s).FontSize(12).LineHeight(1.5).TextColor(p.Muted)
-		}
-		switch {
-		case r.err != "":
-			ui.Row(c.Key("failed")).Gap(8).AlignItems(ui.Center).Padding(8, 12).Radius(4).Background(p.DangerBg).
-				Role(ui.RoleAlert).Children(func() {
-				ui.Icon(c, iconInfo).Size(14, 14).TextColor(p.Danger)
-				ui.Text(c, r.err).FontSize(12.5).LineHeight(1.5).TextColor(p.Danger).Grow(1).Shrink(1).MinWidth(0)
-				if a.outlineButton(c, "retry", locales.Retry(), "").Height(28).Clicked() {
-					retry()
-				}
-			})
-		case r.st.State == install.Outdated && cli:
-			note(locales.CliOutdated())
-		case r.st.State == install.Outdated:
-			note(locales.SkillOutdated())
-		case cli && r.st.State == install.Installed && r.st.NeedsPath:
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, locales.CliNeedsPath(displayPath(filepath.Dir(r.st.Path)))).FontSize(12).LineHeight(1.5).
-					TextColor(p.Muted).Grow(1).Shrink(1).MinWidth(0)
-				if runtime.GOOS == "darwin" && a.outlineButton(c, "admin", locales.InstallAsAdmin(), "").Height(28).Clicked() {
-					a.runInstall(item, true)
-				}
-			})
-		case cli && r.justOK && runtime.GOOS == "windows":
-			note(locales.CliNewTerminal())
-		}
 	})
 }
 
 // installButton is the accent button of an item, with a spinner while it
 // installs.
-func (a *App) installButton(c *ui.Context, key, label string, busy bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Row().Gap(8).AlignItems(ui.Center).Justify(ui.Center).MinWidth(120).Height(28).
-		Padding(0, 12).Radius(8).Background(a.acc.Accent).Label(label).Busy(busy).Disabled(busy).DimDisabled(false)
+func (a *App) installButton(label string, busy bool) ui.Element {
+	onAccent := a.accentOf(func(x accentShades) s.Color { return x.OnAccent })
+	b := ui.ButtonBase().Style(row, s.Gap(8), centered, s.MinWidth(120), s.Height(28), s.Padding(0, 12), s.Radius(8),
+		s.Background(a.accentOf(func(x accentShades) s.Color { return x.Accent }))).
+		Label(label).Busy(busy).Disabled(busy)
 	if busy {
-		b.Opacity(0.8)
+		b.Style(s.Opacity(0.8))
 	}
-	b.Children(func() {
+	return b.Children(func() {
 		if busy {
-			ui.Spinner(c).FontSize(12).TextColor(a.acc.OnAccent)
+			ui.Spinner().Style(s.FontSize(12), s.TextColor(onAccent))
 		}
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(a.acc.OnAccent)
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(onAccent))
 	})
-	return b
 }
 
 // appVersion is the app's version, the first part of Platform.Version.

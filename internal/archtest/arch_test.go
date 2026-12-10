@@ -110,11 +110,12 @@ func TestCLIDoesNotReachMyGo(t *testing.T) {
 	walk("cmd/lastab", nil)
 }
 
-// Views take colors from theme.Palette, never literals, so both
-// appearances and the accent apply. Shadows are rgba of black by design
-// (tokens.json's "shadow"), so ui.RGBA(0, 0, 0, a) is allowed.
+// Views take colors from theme.P, never literals, so both appearances
+// and the accent apply. Shadows are rgba of black by design (tokens.json's
+// "shadow"), so s.RGBA(0, 0, 0, a) is allowed. MyGo's colors are in package
+// style, imported as s.
 func TestViewsHaveNoColorLiterals(t *testing.T) {
-	blackShadow := regexp.MustCompile(`^ui\.RGBA\(0, 0, 0, [0-9.]+\)$`)
+	blackShadow := regexp.MustCompile(`^s\.RGBA\(0, 0, 0, [0-9.]+\)$`)
 	files, _ := filepath.Glob(filepath.Join(root, "internal/ui", "*.go"))
 	fset := token.NewFileSet()
 	for _, f := range files {
@@ -138,14 +139,14 @@ func TestViewsHaveNoColorLiterals(t *testing.T) {
 			if !ok {
 				return true
 			}
-			if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "ui" {
+			if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "s" && x.Name != "style" {
 				return true
 			}
 			switch sel.Sel.Name {
-			case "Hex", "RGB", "RGBA":
+			case "Hex", "RGB", "RGBA", "ParseHex", "Oklch", "P3":
 				text := string(src[fset.Position(call.Pos()).Offset:fset.Position(call.End()).Offset])
 				if !blackShadow.MatchString(text) {
-					t.Errorf("%s: %s; use a theme.Palette field", fset.Position(call.Pos()), text)
+					t.Errorf("%s: %s; use a color of theme.P", fset.Position(call.Pos()), text)
 				}
 			}
 			return true

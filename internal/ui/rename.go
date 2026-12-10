@@ -3,6 +3,7 @@ package appui
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/momaek/lastab/internal/store"
@@ -12,49 +13,53 @@ import (
 // renaming is a title being renamed in place: where (the editor's header
 // or the library's preview) and for which snippet.
 type renaming struct {
-	where   string
-	id      string
-	text    string
-	focused bool // the field has had the focus, so losing it saves
+	where string
+	id    string
+	text  *ui.Signal[string]
 }
 
 // startRename edits the title of snippet id in place, starting from title.
 func (a *App) startRename(where, id, title string) {
-	a.rename = renaming{where: where, id: id, text: title}
+	a.rename = renaming{where: where, id: id, text: ui.NewSignal(title)}
+	a.changed()
 }
 
-// renameField builds the field, if this is where a rename goes on, and
-// reports whether it did. Enter or leaving the field saves; Escape cancels.
-func (a *App) renameField(c *ui.Context, where, id string, size float32) bool {
-	r := &a.rename
-	if r.where != where || r.id != id {
-		return false
-	}
-	p := a.pal
-	in := ui.TextInput(c.Key("rename"), &r.text).AutoFocus().Grow(1).Shrink(1).
-		FontSize(size).FontWeight(600).Placeholder(locales.RenamePlaceholder()).Label(locales.RenameTitle()).
-		Padding(2, 6).Radius(6).Border(1.5, a.acc.Accent).Background(p.Bg)
-	switch {
-	case in.Shortcut(0, ui.KeyEscape):
+// renamingHere reports whether a rename goes on there, for snippet id.
+func (a *App) renamingHere(where, id string) bool {
+	return a.rename.where == where && a.rename.id == id && id != ""
+}
+
+var renameStyle = s.Of(s.Grow(1), s.Shrink(1), s.FontWeight(s.Semibold), s.Padding(2, 6), s.Radius(6),
+	s.BorderWidth(1.5), s.Background(p.Bg))
+
+// renameField is the field of the rename going on, as the place that
+// shows it made sure. Enter or leaving the field saves; Escape cancels.
+func (a *App) renameField(where, id string, size float32) {
+	r := a.rename
+	in := ui.TextInput(r.text).Placeholder(locales.RenamePlaceholder())
+	in.Style(renameStyle, s.FontSize(size), s.BorderColor(a.accentOf(func(x accentShades) s.Color { return x.Accent })))
+	in.Label(locales.RenameTitle()).AutoFocus()
+	in.OnSubmit(a.commitRename)
+	in.OnShortcut(0, ui.KeyEscape, func() {
 		a.rename = renaming{}
-	case in.Submitted():
-		a.commitRename()
-	case in.Focused():
-		r.focused = true
-	case r.focused:
-		a.commitRename() // clicked elsewhere
-	}
-	return true
+		a.changed()
+	})
+	in.OnFocus(func(focused bool) {
+		if !focused && a.rename.text == r.text {
+			a.commitRename() // clicked elsewhere
+		}
+	})
 }
 
-// renameButton is the pencil beside a title.
-func (a *App) renameButton(c *ui.Context, where, id, title string) {
-	if id == "" || a.rename.where != "" {
-		return
-	}
-	if a.iconButton(c, "rename", iconRename, locales.RenameTitle(), "").Clicked() {
-		a.startRename(where, id, title)
-	}
+// renameButton is the pencil beside a title: snippet gives the snippet's
+// ID and title as the click comes.
+func (a *App) renameButton(where string, snippet func() (id, title string)) {
+	ui.Show(func() bool { a.follow(); id, _ := snippet(); return id != "" && a.rename.where == "" }, func() {
+		a.iconButton(iconRename, locales.RenameTitle(), "").OnClick(func() {
+			id, title := snippet()
+			a.startRename(where, id, title)
+		})
+	})
 }
 
 // commitRename saves the title being edited. An empty title goes back to
@@ -62,12 +67,13 @@ func (a *App) renameButton(c *ui.Context, where, id, title string) {
 func (a *App) commitRename() {
 	r := a.rename
 	a.rename = renaming{}
-	if r.id == "" {
+	a.changed()
+	if r.id == "" || r.text == nil {
 		return
 	}
-	text := strings.TrimSpace(r.text)
+	text := strings.TrimSpace(r.text.Peek())
 	svc := a.d.Service
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if err := svc.Rename(a.ctx(), r.id, text); err != nil {
 			a.d.Log.Error("rename", "err", err)
 			return nil
@@ -87,6 +93,7 @@ func (a *App) commitRename() {
 func (a *App) RefreshTitles() {
 	if a.lib.open {
 		a.lib.stale = true
+		a.changed()
 	}
 	var ids []string
 	for _, t := range a.tabs {
@@ -98,7 +105,7 @@ func (a *App) RefreshTitles() {
 		return
 	}
 	st := a.d.Service.Store
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		var got []store.Snippet
 		for _, id := range ids {
 			if sn, err := st.Get(a.ctx(), id); err == nil {
@@ -117,7 +124,7 @@ func (a *App) RefreshTitles() {
 // into automatic titles, and shows the masked titles.
 func (a *App) maskAutoTitles() {
 	svc := a.d.Service
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		changed, err := svc.MaskAutoTitles(a.ctx())
 		if err != nil {
 			a.d.Log.Error("mask titles", "err", err)
@@ -145,4 +152,5 @@ func (a *App) applyTitle(id, title string, src store.TitleSource) {
 			a.lib.items[i].Title, a.lib.items[i].TitleSource = title, src
 		}
 	}
+	a.changed()
 }

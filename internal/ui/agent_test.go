@@ -16,7 +16,7 @@ func agentHarness(t *testing.T) *harness {
 	h := newHarness(t, "")
 	h.plat.cli = install.Status{Path: "/usr/local/bin/lastab"}
 	h.plat.skill = install.Status{Path: "/Users/a/.claude/skills/lastab/SKILL.md"}
-	h.tt.SetSize(900, 1000)
+	h.tt.Resize(900, 1000)
 	return h
 }
 

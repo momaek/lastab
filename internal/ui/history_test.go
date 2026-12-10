@@ -86,11 +86,13 @@ func TestHistoryRestoreAndUndo(t *testing.T) {
 		t.Fatalf("undo: body %q toast %q", tab.Body(), h.app.Toast())
 	}
 	// Hovering pauses it; away from it, it goes.
+	r, _ := h.tt.Find(h.app.Toast())
+	h.tt.MoveTo(ui.Point{X: r.X + 2, Y: r.Y + r.H/2})
 	h.tt.Advance(4 * time.Second)
 	if h.app.Toast() == "" {
 		t.Error("toast went while hovered")
 	}
-	h.tt.Move(0, 300)
+	h.tt.MoveTo(ui.Point{X: 0, Y: 300})
 	h.tt.Advance(4 * time.Second)
 	if h.app.Toast() != "" {
 		t.Errorf("toast stayed: %q", h.app.Toast())
@@ -109,7 +111,7 @@ func TestHistoryToastExpires(t *testing.T) {
 	h.settle()
 	h.press(keys.History)
 	h.tt.Click("Restore this version")
-	h.tt.Move(0, 300) // not over the toast
+	h.tt.MoveTo(ui.Point{X: 0, Y: 300}) // not over the toast
 	h.tt.Advance(UndoFor + time.Second)
 	if h.app.Toast() != "" || h.tt.HasText("Undo") {
 		t.Errorf("toast after %v: %q", UndoFor, h.app.Toast())
