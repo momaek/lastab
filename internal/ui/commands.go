@@ -11,6 +11,7 @@ import (
 // window shortcuts both come here, so a key means the same either way
 // (menus take keys before the window does).
 func (a *App) Run(action keys.Action, now time.Time) {
+	defer a.changed()
 	switch {
 	case action == keys.ToggleSidebar:
 		a.ToggleSidebar()

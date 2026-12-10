@@ -13,7 +13,7 @@ func TestToastCenteredFromFirstFrame(t *testing.T) {
 	var mids []float32
 	for _, text := range []string{"Short", "A much longer message than the one before it"} {
 		undone := false
-		h.app.showToast(text, UndoFor, "Undo", func() { undone = true }, h.tt.Now())
+		h.app.showToast(text, UndoFor, "Undo", func() { undone = true }, h.app.now())
 		h.tt.Frame()
 		first, ok := h.tt.Find("Undo")
 		if !ok {

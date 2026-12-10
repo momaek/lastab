@@ -61,7 +61,7 @@ func TestSnapshots(t *testing.T) {
 		save(name+"-switcher", h.tt)
 		h.tt.Key(0, ui.KeyEscape)
 
-		h.tt.SetSize(1200, 760)
+		h.tt.Resize(1200, 760)
 		h.tt.Key(ui.Cmd, ui.KeyK)
 		h.tt.Type("staging")
 		h.tt.Frame()
@@ -88,7 +88,7 @@ func TestSnapshots(t *testing.T) {
 		save(name+"-history-restored", h.tt)
 		h.tt.Key(0, ui.KeyEscape)
 		h.app.CloseHistory()
-		h.tt.SetSize(1100, 720)
+		h.tt.Resize(1100, 720)
 		h.app.OpenSettings(secGeneral)
 		h.tt.Frame()
 		save(name+"-settings", h.tt)
@@ -106,7 +106,7 @@ func TestSnapshots(t *testing.T) {
 		h.app.CloseSettings()
 
 		// The Install group: AgentInstalling and AgentFailed of the design.
-		h.tt.SetSize(960, 880)
+		h.tt.Resize(960, 880)
 		home, _ := os.UserHomeDir()
 		h.plat.cli = install.Status{State: install.Installed, Path: "/usr/local/bin/lastab"}
 		h.plat.skill = install.Status{Path: filepath.Join(home, ".claude", "skills", "lastab", "SKILL.md")}
@@ -133,6 +133,6 @@ func TestSnapshots(t *testing.T) {
 		h.tt.Frame()
 		save(name+"-agent-failed", h.tt)
 		h.app.CloseSettings()
-		h.tt.SetSize(900, 600)
+		h.tt.Resize(900, 600)
 	}
 }

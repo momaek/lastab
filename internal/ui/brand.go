@@ -3,6 +3,7 @@ package appui
 import (
 	_ "embed"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,13 +20,13 @@ var (
 	brandHorizontal = ui.MustParseSVG(horizontalSVG)
 )
 
-// brandMark shows the horizontal mark h DIPs tall, in color col.
-func brandMark(c *ui.Context, h float32, col ui.Color) ui.Element {
+// brandMark shows the horizontal mark h DIPs tall, in the text's color.
+func brandMark(h float32) ui.Element {
 	w, sh := ui.ImageSize(brandHorizontal)
-	return ui.Image(c, brandHorizontal).Size(h*w/sh, h).TextColor(col).Label("Lastab")
+	return ui.Image(brandHorizontal).Style(s.Size(s.Px(h*w/sh), s.Px(h)), s.TextColor(p.Text)).Label("Lastab")
 }
 
-// brandIcon shows the symbol h DIPs tall, in color col.
-func brandIcon(c *ui.Context, h float32, col ui.Color) ui.Element {
-	return ui.Image(c, brandSymbol).Size(h, h).TextColor(col).Label("Lastab")
+// brandIcon shows the symbol h DIPs tall, in the text's color.
+func brandIcon(h float32) ui.Element {
+	return ui.Image(brandSymbol).Style(s.Size(s.Px(h), s.Px(h)), s.TextColor(p.Text)).Label("Lastab")
 }

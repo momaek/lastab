@@ -3,7 +3,7 @@ module github.com/momaek/lastab
 go 1.27.4
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v1.0.0-beta.10
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/sergi/go-diff v1.4.5
 	github.com/spf13/cobra v1.10.2

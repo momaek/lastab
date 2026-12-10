@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/momaek/lastab/internal/theme"
@@ -23,11 +24,14 @@ type toast struct {
 	deadline time.Time
 	left     time.Duration // frozen while hovered
 	count    bool          // show the seconds left on the action
+	hovered  bool
 }
 
 // showToast replaces the toast showing.
 func (a *App) showToast(text string, d time.Duration, action string, onAction func(), now time.Time) {
 	a.toast = &toast{text: text, action: action, onAction: onAction, deadline: now.Add(d), left: d, count: action != ""}
+	a.tickToast()
+	a.changed()
 }
 
 // Toast returns the text of the toast showing, "" for none.
@@ -38,63 +42,93 @@ func (a *App) Toast() string {
 	return a.toast.text
 }
 
-func (a *App) toastView(c *ui.Context) {
+// tickToast follows the toast's clock: it moves the seconds shown on and
+// takes the toast away when its time is up, unless the pointer holds it.
+func (a *App) tickToast() {
 	t := a.toast
 	if t == nil {
+		a.cancelTimer("toast")
 		return
 	}
-	now := c.Now()
-	if !now.Before(t.deadline) {
+	now := a.now()
+	if t.hovered {
+		t.deadline = now.Add(t.left) // paused
+		a.cancelTimer("toast")
+		return
+	}
+	t.left = t.deadline.Sub(now)
+	if t.left <= 0 {
 		a.toast = nil
+		a.cancelTimer("toast")
+		a.changed()
 		return
 	}
-	p := a.pal
-	bar := c.TitleBar()
-	ui.Overlay(c, func() {
-		box := ui.Row(c.Key("toast")).Absolute().Top(max(bar.Height, theme.TitleBarHeight)+theme.ToastOffset).
-			Gap(12).AlignItems(ui.Center).Padding(4, 4, 4, 12).Radius(8).
-			Background(p.Toast).Border(1, p.ToastLine).Role(ui.RoleStatus)
-		// Centered by its own width as the frame lays it out, so it is in
-		// place from its first frame.
-		w, _ := c.Size()
-		box.Left(w/2).TranslatePercent(-50, 0)
-		if box.Hovered() {
-			t.deadline = now.Add(t.left) // paused
-		} else {
-			t.left = t.deadline.Sub(now)
-		}
-		if t.action == "" {
-			box.Padding(8, 12)
-		}
-		box.Children(func() {
-			ui.Icon(c, iconCheck).Size(14, 14).TextColor(p.ToastOk)
-			ui.Text(c, t.text).FontSize(12.5).TextColor(p.ToastText).NoWrap()
-			if t.action == "" {
-				return
-			}
-			b := ui.ButtonBase(c.Key("action")).Row().Gap(8).AlignItems(ui.Center).Height(28).Padding(0, 8).Radius(4).
-				Label(t.action).KeepFocus()
-			b.Children(func() {
-				ui.Text(c, t.action).FontSize(12.5).FontWeight(600).TextColor(p.ToastLink)
-				if t.count {
-					secs := int(math.Ceil(t.left.Seconds()))
-					ui.Text(c, fmt.Sprint(secs)).FontSize(10.5).FontWeight(500).TextColor(p.ToastMuted).
-						Size(18, 18).Radius(9).Border(1.5, p.ToastMuted).TextAlign(ui.Center).FontFeatures("tnum")
-				}
-			})
-			if b.Clicked() {
-				fn := t.onAction
-				a.toast = nil
-				if fn != nil {
-					fn()
-				}
-			}
-		})
-	})
-	// Redraw as the seconds tick and when it goes.
 	next := t.left - t.left.Truncate(time.Second)
 	if next <= 0 {
 		next = time.Second
 	}
-	c.After(min(next, t.deadline.Sub(now)))
+	a.after("toast", min(next, t.left), func() {
+		a.tickToast()
+		a.changed()
+	})
+}
+
+var (
+	toastBox = s.Of(row, s.Position(s.Absolute), s.Gap(12), s.Align(s.Center), s.Radius(8),
+		s.Background(p.Toast), s.BorderWidth(1), s.BorderColor(p.ToastLine))
+	toastText = s.Of(s.FontSize(12.5), s.TextColor(p.ToastText), s.NoWrap(true))
+	toastBtn  = s.Of(row, s.Gap(8), s.Align(s.Center), s.Height(28), s.Padding(0, 8), s.Radius(4))
+	toastSecs = s.Of(s.FontSize(10.5), s.FontWeight(s.Medium), s.TextColor(p.ToastMuted), s.Size(18, 18), s.Radius(9),
+		s.BorderWidth(1.5), s.BorderColor(p.ToastMuted), s.TextAlign(s.Center), tnum)
+)
+
+func (a *App) toastView() {
+	c := ui.Current()
+	bar := c.TitleBar()
+	size := c.Size()
+	ui.Overlay(func() {
+		ui.DynamicOn(func() *toast { a.follow(); return a.toast }, func(t *toast) {
+			if t == nil {
+				return
+			}
+			ui.Row().Style(toastBox,
+				s.Top(func() s.Length { return s.Px(max(bar.Get().Height, theme.TitleBarHeight) + theme.ToastOffset) }),
+				s.Left(func() s.Length { return s.Px(size.Get().Width / 2) }),
+				s.TranslatePercent(-50, 0), // centered by its own width
+				s.Padding(func() s.Edges {
+					if t.action == "" {
+						return s.Pad(8, 12)
+					}
+					return s.Pad(4, 4, 4, 12)
+				}),
+			).Role(ui.RoleStatus).OnHover(func(in bool) {
+				t.hovered = in
+				a.tickToast()
+				a.changed()
+			}).Children(func() {
+				ui.Icon(iconCheck).Style(s.Size(14, 14), s.TextColor(p.ToastOk))
+				ui.Text(t.text).Style(toastText)
+				if t.action == "" {
+					return
+				}
+				ui.ButtonBase().Style(toastBtn).Label(t.action).KeepFocus().Children(func() {
+					ui.Text(t.action).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(p.ToastLink))
+					if t.count {
+						ui.Text(func() string {
+							a.follow()
+							return fmt.Sprint(int(math.Ceil(t.left.Seconds())))
+						}).Style(toastSecs)
+					}
+				}).OnClick(func() {
+					fn := t.onAction
+					a.toast = nil
+					a.cancelTimer("toast")
+					if fn != nil {
+						fn()
+					}
+					a.changed()
+				})
+			})
+		})
+	})
 }

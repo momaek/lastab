@@ -32,6 +32,13 @@ type harness struct {
 
 func newHarness(t *testing.T, path string) *harness {
 	t.Helper()
+	return newHarnessWith(t, path, func(*Deps) {})
+}
+
+// newHarnessWith is newHarness with the Deps changed first, as main sets
+// them before the window opens.
+func newHarnessWith(t *testing.T, path string, change func(*Deps)) *harness {
+	t.Helper()
 	if err := fonts.Register(); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +53,7 @@ func newHarness(t *testing.T, path string) *harness {
 	clip := &fakeClipboard{}
 	plat := &fakePlatform{}
 	dir := filepath.Dir(path)
-	app := New(Deps{
+	d := Deps{
 		Service:   snippet.New(st),
 		Clipboard: clip,
 		Platform:  plat,
@@ -57,11 +64,28 @@ func newHarness(t *testing.T, path string) *harness {
 				apply()
 			}
 		},
-	})
+	}
+	change(&d)
+	app := New(d)
 	if err := app.Load(); err != nil {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(app.View, 900, 600)
+	// MyGo 1.0's views run once: a signal read outside a binding never
+	// updates, a write in a binding loops, and an effect that read nothing
+	// never runs again. Every test fails on them.
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("signals read once, outside a binding: %v", u)
+		}
+		if w := tt.OwnedWrites(); len(w) > 0 {
+			t.Errorf("signals written outside handlers: %v", w)
+		}
+		if e := tt.StaticEffects(); len(e) > 0 {
+			t.Errorf("effects that read no signal: %v", e)
+		}
+		tt.Close()
+	})
 	return &harness{t, st, app, tt, clip, plat, dir}
 }
 

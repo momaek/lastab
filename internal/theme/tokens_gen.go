@@ -2,162 +2,215 @@
 
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // Palette is the design's colors; light and dark share field names.
 type Palette struct {
-	AddBg      ui.Color
-	AddText    ui.Color
-	Badge      ui.Color
-	BadgeTab   ui.Color
-	Bg         ui.Color
-	Btn        ui.Color
-	BtnLine    ui.Color
-	Chrome     ui.Color
-	ChromeLine ui.Color
-	CurLine    ui.Color
-	Danger     ui.Color
-	DangerBg   ui.Color
-	Dashed     ui.Color
-	DelBg      ui.Color
-	DelText    ui.Color
-	DropLine   ui.Color
-	Faint      ui.Color
-	Frame      ui.Color
-	Info       ui.Color
-	InvBg      ui.Color
-	InvText    ui.Color
-	Line       ui.Color
-	LineSoft   ui.Color
-	Link       ui.Color
-	Mark       ui.Color
-	MarkText   ui.Color
-	Muted      ui.Color
-	OkBg       ui.Color
-	OkDot      ui.Color
-	OkText     ui.Color
-	Panel      ui.Color
-	Scrim      ui.Color
-	SegBg      ui.Color
-	SegOn      ui.Color
-	Side       ui.Color
-	Status     ui.Color
-	Sunken     ui.Color
-	SwitchOff  ui.Color
-	Text       ui.Color
-	Text2      ui.Color
-	Toast      ui.Color
-	ToastLine  ui.Color
-	ToastLink  ui.Color
-	ToastMuted ui.Color
-	ToastOk    ui.Color
-	ToastText  ui.Color
-	WarnBg     ui.Color
-	WarnText   ui.Color
+	AddBg      s.Color
+	AddText    s.Color
+	Badge      s.Color
+	BadgeTab   s.Color
+	Bg         s.Color
+	Btn        s.Color
+	BtnLine    s.Color
+	Chrome     s.Color
+	ChromeLine s.Color
+	CurLine    s.Color
+	Danger     s.Color
+	DangerBg   s.Color
+	Dashed     s.Color
+	DelBg      s.Color
+	DelText    s.Color
+	DropLine   s.Color
+	Faint      s.Color
+	Frame      s.Color
+	Info       s.Color
+	InvBg      s.Color
+	InvText    s.Color
+	Line       s.Color
+	LineSoft   s.Color
+	Link       s.Color
+	Mark       s.Color
+	MarkText   s.Color
+	Muted      s.Color
+	OkBg       s.Color
+	OkDot      s.Color
+	OkText     s.Color
+	Panel      s.Color
+	Scrim      s.Color
+	SegBg      s.Color
+	SegOn      s.Color
+	Side       s.Color
+	Status     s.Color
+	Sunken     s.Color
+	SwitchOff  s.Color
+	Text       s.Color
+	Text2      s.Color
+	Toast      s.Color
+	ToastLine  s.Color
+	ToastLink  s.Color
+	ToastMuted s.Color
+	ToastOk    s.Color
+	ToastText  s.Color
+	WarnBg     s.Color
+	WarnText   s.Color
 }
 
 // Light is the light palette.
 var Light = Palette{
-	AddBg:      ui.Hex("#E3F2E8"),
-	AddText:    ui.Hex("#14532D"),
-	Badge:      ui.Hex("#EFEFEC"),
-	BadgeTab:   ui.Hex("#E3E3DF"),
-	Bg:         ui.Hex("#FFFFFF"),
-	Btn:        ui.Hex("#FFFFFF"),
-	BtnLine:    ui.Hex("#D5D5D0"),
-	Chrome:     ui.Hex("#EFEFEC"),
-	ChromeLine: ui.Hex("#E0E0DB"),
-	CurLine:    ui.Hex("#F6F6F3"),
-	Danger:     ui.Hex("#B42318"),
-	DangerBg:   ui.Hex("#FDECEC"),
-	Dashed:     ui.Hex("#A3A39D"),
-	DelBg:      ui.Hex("#FDECEC"),
-	DelText:    ui.Hex("#8A1C1C"),
-	DropLine:   ui.RGBA(28, 28, 26, 0.15),
-	Faint:      ui.Hex("#767670"),
-	Frame:      ui.Hex("#D9D9D4"),
-	Info:       ui.Hex("#F4F4F1"),
-	InvBg:      ui.Hex("#1C1C1A"),
-	InvText:    ui.Hex("#FFFFFF"),
-	Line:       ui.Hex("#ECECE8"),
-	LineSoft:   ui.Hex("#F0F0EC"),
-	Link:       ui.Hex("#2F5BD3"),
-	Mark:       ui.Hex("#FFE7A3"),
-	MarkText:   ui.Hex("#1C1C1A"),
-	Muted:      ui.Hex("#5E5E59"),
-	OkBg:       ui.Hex("#E7F3EC"),
-	OkDot:      ui.Hex("#2E8B57"),
-	OkText:     ui.Hex("#1F6B42"),
-	Panel:      ui.Hex("#FFFFFF"),
-	Scrim:      ui.RGBA(28, 28, 26, 0.10),
-	SegBg:      ui.Hex("#EFEFEC"),
-	SegOn:      ui.Hex("#FFFFFF"),
-	Side:       ui.Hex("#FAFAF8"),
-	Status:     ui.Hex("#F7F7F5"),
-	Sunken:     ui.Hex("#FBFBFA"),
-	SwitchOff:  ui.Hex("#C9C9C3"),
-	Text:       ui.Hex("#1C1C1A"),
-	Text2:      ui.Hex("#3F3F3B"),
-	Toast:      ui.Hex("#1C1C1A"),
-	ToastLine:  ui.Hex("#1C1C1A"),
-	ToastLink:  ui.Hex("#A9C0FF"),
-	ToastMuted: ui.Hex("#B5B5AE"),
-	ToastOk:    ui.Hex("#7FD49B"),
-	ToastText:  ui.Hex("#FFFFFF"),
-	WarnBg:     ui.Hex("#FDF0E3"),
-	WarnText:   ui.Hex("#8A3B0A"),
+	AddBg:      s.Hex("#E3F2E8"),
+	AddText:    s.Hex("#14532D"),
+	Badge:      s.Hex("#EFEFEC"),
+	BadgeTab:   s.Hex("#E3E3DF"),
+	Bg:         s.Hex("#FFFFFF"),
+	Btn:        s.Hex("#FFFFFF"),
+	BtnLine:    s.Hex("#D5D5D0"),
+	Chrome:     s.Hex("#EFEFEC"),
+	ChromeLine: s.Hex("#E0E0DB"),
+	CurLine:    s.Hex("#F6F6F3"),
+	Danger:     s.Hex("#B42318"),
+	DangerBg:   s.Hex("#FDECEC"),
+	Dashed:     s.Hex("#A3A39D"),
+	DelBg:      s.Hex("#FDECEC"),
+	DelText:    s.Hex("#8A1C1C"),
+	DropLine:   s.RGBA(28, 28, 26, 0.15),
+	Faint:      s.Hex("#767670"),
+	Frame:      s.Hex("#D9D9D4"),
+	Info:       s.Hex("#F4F4F1"),
+	InvBg:      s.Hex("#1C1C1A"),
+	InvText:    s.Hex("#FFFFFF"),
+	Line:       s.Hex("#ECECE8"),
+	LineSoft:   s.Hex("#F0F0EC"),
+	Link:       s.Hex("#2F5BD3"),
+	Mark:       s.Hex("#FFE7A3"),
+	MarkText:   s.Hex("#1C1C1A"),
+	Muted:      s.Hex("#5E5E59"),
+	OkBg:       s.Hex("#E7F3EC"),
+	OkDot:      s.Hex("#2E8B57"),
+	OkText:     s.Hex("#1F6B42"),
+	Panel:      s.Hex("#FFFFFF"),
+	Scrim:      s.RGBA(28, 28, 26, 0.10),
+	SegBg:      s.Hex("#EFEFEC"),
+	SegOn:      s.Hex("#FFFFFF"),
+	Side:       s.Hex("#FAFAF8"),
+	Status:     s.Hex("#F7F7F5"),
+	Sunken:     s.Hex("#FBFBFA"),
+	SwitchOff:  s.Hex("#C9C9C3"),
+	Text:       s.Hex("#1C1C1A"),
+	Text2:      s.Hex("#3F3F3B"),
+	Toast:      s.Hex("#1C1C1A"),
+	ToastLine:  s.Hex("#1C1C1A"),
+	ToastLink:  s.Hex("#A9C0FF"),
+	ToastMuted: s.Hex("#B5B5AE"),
+	ToastOk:    s.Hex("#7FD49B"),
+	ToastText:  s.Hex("#FFFFFF"),
+	WarnBg:     s.Hex("#FDF0E3"),
+	WarnText:   s.Hex("#8A3B0A"),
 }
 
 // Dark is the dark palette.
 var Dark = Palette{
-	AddBg:      ui.Hex("#1B3324"),
-	AddText:    ui.Hex("#A8DDB5"),
-	Badge:      ui.Hex("#2F2F2D"),
-	BadgeTab:   ui.Hex("#3A3A37"),
-	Bg:         ui.Hex("#1B1B1A"),
-	Btn:        ui.Hex("#2A2A28"),
-	BtnLine:    ui.Hex("#454542"),
-	Chrome:     ui.Hex("#262625"),
-	ChromeLine: ui.Hex("#343432"),
-	CurLine:    ui.Hex("#242423"),
-	Danger:     ui.Hex("#F28B82"),
-	DangerBg:   ui.Hex("#3A2020"),
-	Dashed:     ui.Hex("#6B6B66"),
-	DelBg:      ui.Hex("#3A2020"),
-	DelText:    ui.Hex("#F2B8B5"),
-	DropLine:   ui.RGBA(236, 236, 232, 0.15),
-	Faint:      ui.Hex("#8A8A84"),
-	Frame:      ui.Hex("#3A3A37"),
-	Info:       ui.Hex("#252524"),
-	InvBg:      ui.Hex("#ECECE8"),
-	InvText:    ui.Hex("#1B1B1A"),
-	Line:       ui.Hex("#2E2E2C"),
-	LineSoft:   ui.Hex("#2A2A28"),
-	Link:       ui.Hex("#8AA6F2"),
-	Mark:       ui.Hex("#6B5414"),
-	MarkText:   ui.Hex("#FFF3CF"),
-	Muted:      ui.Hex("#A6A69F"),
-	OkBg:       ui.Hex("#1C3324"),
-	OkDot:      ui.Hex("#4CBF7F"),
-	OkText:     ui.Hex("#8FD4A6"),
-	Panel:      ui.Hex("#232322"),
-	Scrim:      ui.RGBA(0, 0, 0, 0.25),
-	SegBg:      ui.Hex("#2A2A28"),
-	SegOn:      ui.Hex("#3A3A37"),
-	Side:       ui.Hex("#20201F"),
-	Status:     ui.Hex("#212120"),
-	Sunken:     ui.Hex("#1F1F1E"),
-	SwitchOff:  ui.Hex("#4A4A47"),
-	Text:       ui.Hex("#ECECE8"),
-	Text2:      ui.Hex("#D0D0CA"),
-	Toast:      ui.Hex("#33332F"),
-	ToastLine:  ui.Hex("#4A4A46"),
-	ToastLink:  ui.Hex("#A9C0FF"),
-	ToastMuted: ui.Hex("#B5B5AE"),
-	ToastOk:    ui.Hex("#7FD49B"),
-	ToastText:  ui.Hex("#F4F4F0"),
-	WarnBg:     ui.Hex("#3B2A1A"),
-	WarnText:   ui.Hex("#F2B98A"),
+	AddBg:      s.Hex("#1B3324"),
+	AddText:    s.Hex("#A8DDB5"),
+	Badge:      s.Hex("#2F2F2D"),
+	BadgeTab:   s.Hex("#3A3A37"),
+	Bg:         s.Hex("#1B1B1A"),
+	Btn:        s.Hex("#2A2A28"),
+	BtnLine:    s.Hex("#454542"),
+	Chrome:     s.Hex("#262625"),
+	ChromeLine: s.Hex("#343432"),
+	CurLine:    s.Hex("#242423"),
+	Danger:     s.Hex("#F28B82"),
+	DangerBg:   s.Hex("#3A2020"),
+	Dashed:     s.Hex("#6B6B66"),
+	DelBg:      s.Hex("#3A2020"),
+	DelText:    s.Hex("#F2B8B5"),
+	DropLine:   s.RGBA(236, 236, 232, 0.15),
+	Faint:      s.Hex("#8A8A84"),
+	Frame:      s.Hex("#3A3A37"),
+	Info:       s.Hex("#252524"),
+	InvBg:      s.Hex("#ECECE8"),
+	InvText:    s.Hex("#1B1B1A"),
+	Line:       s.Hex("#2E2E2C"),
+	LineSoft:   s.Hex("#2A2A28"),
+	Link:       s.Hex("#8AA6F2"),
+	Mark:       s.Hex("#6B5414"),
+	MarkText:   s.Hex("#FFF3CF"),
+	Muted:      s.Hex("#A6A69F"),
+	OkBg:       s.Hex("#1C3324"),
+	OkDot:      s.Hex("#4CBF7F"),
+	OkText:     s.Hex("#8FD4A6"),
+	Panel:      s.Hex("#232322"),
+	Scrim:      s.RGBA(0, 0, 0, 0.25),
+	SegBg:      s.Hex("#2A2A28"),
+	SegOn:      s.Hex("#3A3A37"),
+	Side:       s.Hex("#20201F"),
+	Status:     s.Hex("#212120"),
+	Sunken:     s.Hex("#1F1F1E"),
+	SwitchOff:  s.Hex("#4A4A47"),
+	Text:       s.Hex("#ECECE8"),
+	Text2:      s.Hex("#D0D0CA"),
+	Toast:      s.Hex("#33332F"),
+	ToastLine:  s.Hex("#4A4A46"),
+	ToastLink:  s.Hex("#A9C0FF"),
+	ToastMuted: s.Hex("#B5B5AE"),
+	ToastOk:    s.Hex("#7FD49B"),
+	ToastText:  s.Hex("#F4F4F0"),
+	WarnBg:     s.Hex("#3B2A1A"),
+	WarnText:   s.Hex("#F2B98A"),
+}
+
+// P is the palette views use: each color a pair of the light and the
+// dark one, which shows as the window's appearance is, with no binding.
+var P = Palette{
+	AddBg:      s.LightDark(Light.AddBg, Dark.AddBg),
+	AddText:    s.LightDark(Light.AddText, Dark.AddText),
+	Badge:      s.LightDark(Light.Badge, Dark.Badge),
+	BadgeTab:   s.LightDark(Light.BadgeTab, Dark.BadgeTab),
+	Bg:         s.LightDark(Light.Bg, Dark.Bg),
+	Btn:        s.LightDark(Light.Btn, Dark.Btn),
+	BtnLine:    s.LightDark(Light.BtnLine, Dark.BtnLine),
+	Chrome:     s.LightDark(Light.Chrome, Dark.Chrome),
+	ChromeLine: s.LightDark(Light.ChromeLine, Dark.ChromeLine),
+	CurLine:    s.LightDark(Light.CurLine, Dark.CurLine),
+	Danger:     s.LightDark(Light.Danger, Dark.Danger),
+	DangerBg:   s.LightDark(Light.DangerBg, Dark.DangerBg),
+	Dashed:     s.LightDark(Light.Dashed, Dark.Dashed),
+	DelBg:      s.LightDark(Light.DelBg, Dark.DelBg),
+	DelText:    s.LightDark(Light.DelText, Dark.DelText),
+	DropLine:   s.LightDark(Light.DropLine, Dark.DropLine),
+	Faint:      s.LightDark(Light.Faint, Dark.Faint),
+	Frame:      s.LightDark(Light.Frame, Dark.Frame),
+	Info:       s.LightDark(Light.Info, Dark.Info),
+	InvBg:      s.LightDark(Light.InvBg, Dark.InvBg),
+	InvText:    s.LightDark(Light.InvText, Dark.InvText),
+	Line:       s.LightDark(Light.Line, Dark.Line),
+	LineSoft:   s.LightDark(Light.LineSoft, Dark.LineSoft),
+	Link:       s.LightDark(Light.Link, Dark.Link),
+	Mark:       s.LightDark(Light.Mark, Dark.Mark),
+	MarkText:   s.LightDark(Light.MarkText, Dark.MarkText),
+	Muted:      s.LightDark(Light.Muted, Dark.Muted),
+	OkBg:       s.LightDark(Light.OkBg, Dark.OkBg),
+	OkDot:      s.LightDark(Light.OkDot, Dark.OkDot),
+	OkText:     s.LightDark(Light.OkText, Dark.OkText),
+	Panel:      s.LightDark(Light.Panel, Dark.Panel),
+	Scrim:      s.LightDark(Light.Scrim, Dark.Scrim),
+	SegBg:      s.LightDark(Light.SegBg, Dark.SegBg),
+	SegOn:      s.LightDark(Light.SegOn, Dark.SegOn),
+	Side:       s.LightDark(Light.Side, Dark.Side),
+	Status:     s.LightDark(Light.Status, Dark.Status),
+	Sunken:     s.LightDark(Light.Sunken, Dark.Sunken),
+	SwitchOff:  s.LightDark(Light.SwitchOff, Dark.SwitchOff),
+	Text:       s.LightDark(Light.Text, Dark.Text),
+	Text2:      s.LightDark(Light.Text2, Dark.Text2),
+	Toast:      s.LightDark(Light.Toast, Dark.Toast),
+	ToastLine:  s.LightDark(Light.ToastLine, Dark.ToastLine),
+	ToastLink:  s.LightDark(Light.ToastLink, Dark.ToastLink),
+	ToastMuted: s.LightDark(Light.ToastMuted, Dark.ToastMuted),
+	ToastOk:    s.LightDark(Light.ToastOk, Dark.ToastOk),
+	ToastText:  s.LightDark(Light.ToastText, Dark.ToastText),
+	WarnBg:     s.LightDark(Light.WarnBg, Dark.WarnBg),
+	WarnText:   s.LightDark(Light.WarnText, Dark.WarnText),
 }
 
 // DefaultAccent is the accent the app starts with.
