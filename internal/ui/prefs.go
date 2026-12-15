@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/momaek/lastab/internal/agentlog"
@@ -37,7 +38,6 @@ type prefsPage struct {
 	open      bool
 	section   int
 	recording keys.Action
-	focusRec  bool
 	errs      map[keys.Action]string
 	loginErr  string
 
@@ -68,7 +68,7 @@ func (a *App) undoRetitle(r logRow) {
 	agentTitle := str("title")
 	prev := store.Snippet{Title: str("from"), TitleSource: store.TitleSource(str("from_source")), TitleBy: str("from_by")}
 	svc := a.d.Service
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		ok, err := svc.Store.UndoAgentTitle(a.ctx(), id, agentTitle, r.Client, prev)
 		if err != nil {
 			a.d.Log.Error("undo rename", "err", err)
@@ -113,6 +113,30 @@ func (a *App) OpenSettings(sec int) {
 	if a.d.Platform != nil {
 		a.settings.OpenAtLogin = a.d.Platform.OpenAtLogin()
 	}
+	a.loadSection()
+	a.changed()
+}
+
+// loadSection reads, off the main thread, what the section showing shows
+// from the disk: the access log and the installs, the storage's sizes.
+func (a *App) loadSection() {
+	pg := &a.prefs
+	switch pg.section {
+	case secAgent:
+		if !pg.logLoaded {
+			pg.logLoaded = true
+			a.loadAccessLog()
+		}
+		if !pg.installLoaded {
+			pg.installLoaded = true
+			a.loadInstallStatus()
+		}
+	case secStorage:
+		if !pg.storage.loaded {
+			pg.storage.loaded = true
+			a.loadStorage()
+		}
+	}
 }
 
 // CloseSettings goes back to the editor.
@@ -120,6 +144,7 @@ func (a *App) CloseSettings() {
 	a.stopRecording()
 	a.prefs.open = false
 	a.focusEditor = true
+	a.changed()
 }
 
 // SettingsOpen reports whether the settings page shows.
@@ -129,7 +154,7 @@ func (a *App) SettingsOpen() bool { return a.prefs.open }
 func (a *App) Recording() keys.Action { return a.prefs.recording }
 
 func (a *App) startRecording(act keys.Action) {
-	a.prefs.recording, a.prefs.focusRec = act, true
+	a.prefs.recording = act
 	delete(a.prefs.errs, act)
 	if a.d.Platform != nil {
 		a.d.Platform.SuspendShortcuts(true)
@@ -148,11 +173,12 @@ func (a *App) stopRecording() {
 
 // record takes a key pressed while recording: Escape cancels, a modifier
 // alone waits for the key, anything else becomes the shortcut if allowed.
-func (a *App) record(ev ui.InputEvent) bool {
+func (a *App) record(ev ui.KeyEvent) bool {
 	act := a.prefs.recording
-	if act == "" || ev.Kind != ui.InputKeyDown {
-		return act != "" && (ev.Kind == ui.InputText || ev.Kind == ui.InputKeyUp)
+	if act == "" {
+		return false
 	}
+	defer a.changed()
 	if ev.Key == ui.KeyEscape && ev.Mods == 0 {
 		a.stopRecording()
 		return true
@@ -242,261 +268,249 @@ func actionDesc(a keys.Action) string {
 	return ""
 }
 
-func (a *App) prefsView(c *ui.Context) {
-	p := a.pal
+// navItem is a button of the settings' section list.
+var navItem = s.Of(s.Height(32), s.Padding(0, 12), s.Radius(8), row, s.Align(s.Center), s.Justify(s.Start), hoverChrome)
+
+func (a *App) prefsView() {
 	pg := &a.prefs
-	ui.Column(c.Key("settings")).Fill().AlignItems(ui.Stretch).Background(p.Bg).Children(func() {
-		a.pageHeader(c, locales.SettingsTitle(), a.CloseSettings)
-		ui.Row(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
-			nav := ui.Column(c.Key("nav")).Width(200).Gap(2).Padding(12, 8).Background(p.Side).
-				BorderWidth(0, 1, 0, 0).BorderColor(p.Line).Role(ui.RoleTabList).Orientation(ui.Vertical).
-				Label(locales.SettingsSections())
-			nav.Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(p.Bg)).Children(func() {
+		a.pageHeader(locales.SettingsTitle(), a.CloseSettings)
+		ui.Row().Style(s.Grow(1), s.Align(s.Stretch)).Children(func() {
+			ui.Column().Style(s.Width(200), s.NoShrink(true), s.Gap(2), s.Padding(12, 8), s.Background(p.Side),
+				s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Line)).Role(ui.RoleTabList).Orientation(ui.Vertical).
+				Label(locales.SettingsSections()).Children(func() {
 				for i, label := range []string{locales.SecGeneral(), locales.SecShortcuts(), locales.SecEditing(),
 					locales.SecAgent(), locales.SecStorage(), locales.SecAbout()} {
-					on := pg.section == i
-					b := ui.ButtonBase(c.Key(i)).Height(32).Padding(0, 12).Radius(8).Row().AlignItems(ui.Center).Justify(ui.Start).
-						Role(ui.RoleTab).Selected(on).Label(label)
-					switch {
-					case on:
-						b.Background(a.acc.Sel)
-					case b.Hovered():
-						b.Background(p.Chrome)
-					}
-					w, col := 400, p.Text2
-					if on {
-						w, col = 500, p.Text
-					}
-					b.Children(func() { ui.Text(c, label).FontSize(13).FontWeight(w).TextColor(col) })
-					if b.Clicked() && !on {
+					on := func() bool { a.follow(); return pg.section == i }
+					ui.ButtonBase().Style(navItem, s.When(on, s.Hover()), s.Background(func() s.Color {
+						if on() {
+							return a.acc().Sel
+						}
+						return s.Transparent
+					})).Role(ui.RoleTab).AccessSelected(on).Label(label).Children(func() {
+						ui.Text(label).Style(s.FontSize(13),
+							s.FontWeight(func() s.Weight {
+								if on() {
+									return s.Medium
+								}
+								return s.Regular
+							}),
+							s.TextColor(func() s.Color {
+								if on() {
+									return p.Text
+								}
+								return p.Text2
+							}))
+					}).OnClick(func() {
+						if pg.section == i {
+							return
+						}
 						a.stopRecording()
 						pg.section = i
-					}
+						a.loadSection()
+						a.changed()
+					})
 				}
 			})
-			ui.Scroll(c.Key(fmt.Sprint("sec", pg.section))).Column().Grow(1).Shrink(1).MinWidth(0).
-				AlignItems(ui.Stretch).Padding(24, 32).Gap(4).Role(ui.RoleTabPanel).Children(func() {
-				ui.Column(c).MaxWidth(720).AlignItems(ui.Stretch).Gap(4).Children(func() {
-					switch pg.section {
-					case secGeneral:
-						a.prefsGeneral(c)
-					case secShortcuts:
-						a.prefsShortcuts(c)
-					case secEditing:
-						a.prefsEditing(c)
-					case secAgent:
-						a.prefsAgent(c)
-					case secStorage:
-						a.prefsStorage(c)
-					case secAbout:
-						a.prefsAbout(c)
-					}
+			ui.DynamicOn(func() int { a.follow(); return pg.section }, func(sec int) {
+				ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Stretch), s.Padding(24, 32), s.Gap(4)).
+					Role(ui.RoleTabPanel).Children(func() {
+					ui.Column().Style(s.MaxWidth(720), s.Align(s.Stretch), s.Gap(4)).Children(func() {
+						switch sec {
+						case secGeneral:
+							a.prefsGeneral()
+						case secShortcuts:
+							a.prefsShortcuts()
+						case secEditing:
+							a.prefsEditing()
+						case secAgent:
+							a.prefsAgent()
+						case secStorage:
+							a.prefsStorage()
+						case secAbout:
+							a.prefsAbout()
+						}
+					})
 				})
 			})
 		})
 	})
 }
 
-// pageHeader is the title bar of a full page: its title, and Back.
-func (a *App) pageHeader(c *ui.Context, title string, back func()) {
-	p := a.pal
-	bar := c.TitleBar()
-	ui.Row(c).Height(max(bar.Height, theme.TitleBarHeight)).Padding(0, bar.Right+8, 0, bar.Left+16).
-		Gap(16).AlignItems(ui.Center).Background(p.Chrome).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.ChromeLine).DragWindow().Children(func() {
-		ui.Text(c, title).FontSize(13).FontWeight(600).Role(ui.RoleHeading)
-		ui.Spacer(c)
-		b := ui.ButtonBase(c.Key("back")).Row().Gap(8).AlignItems(ui.Center).Height(28).Padding(0, 12).
-			Radius(8).Border(1, p.BtnLine).Label(locales.BackToEditor()).KeyShortcuts(0, ui.KeyEscape)
-		if b.Hovered() {
-			b.Background(p.BadgeTab)
-		}
-		b.Children(func() {
-			ui.Text(c, locales.BackToEditor()).FontSize(12).TextColor(p.Text)
-			ui.Text(c, keyName("esc")).FontSize(12).TextColor(p.Muted)
-		})
-		if b.Clicked() {
-			back()
-		}
-	})
-}
-
-func (a *App) sectionTitle(c *ui.Context, title, sub string) {
-	ui.Text(c, title).FontSize(17).FontWeight(600).Role(ui.RoleHeading).Margin(0, 0, 4, 0)
+func (a *App) sectionTitle(title, sub string) {
+	ui.Text(title).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.Margin(0, 0, 4, 0)).Role(ui.RoleHeading)
 	if sub != "" {
-		ui.Text(c, sub).FontSize(12.5).LineHeight(1.5).TextColor(a.pal.Muted).Margin(0, 0, 12, 0)
+		ui.Text(sub).Style(s.FontSize(12.5), s.LineHeight(1.5), muted, s.Margin(0, 0, 12, 0))
 	}
 }
 
+var prefRowStyle = s.Of(row, s.Gap(24), s.Align(s.Center), s.Padding(14, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.LineSoft))
+
 // prefRow is a setting: its name and description on the left, its control
 // on the right, a line under it.
-func (a *App) prefRow(c *ui.Context, key, label, desc string, control func()) {
-	p := a.pal
-	ui.Row(c.Key(key)).Gap(24).AlignItems(ui.Center).Padding(14, 0).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.LineSoft).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(13.5).FontWeight(500).NoWrap() // a long control wraps, not the label
+func (a *App) prefRow(label, desc string, control func()) {
+	ui.Row().Style(prefRowStyle).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
+			ui.Text(label).Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.NoWrap(true)) // a long control wraps, not the label
 			if desc != "" {
-				ui.Text(c, desc).FontSize(12).LineHeight(1.5).TextColor(p.Muted)
+				ui.Text(desc).Style(s.FontSize(12), s.LineHeight(1.5), muted)
 			}
 		})
 		control()
 	})
 }
 
-func (a *App) prefsGeneral(c *ui.Context) {
-	set := &a.settings
-	a.sectionTitle(c, locales.SecGeneral(), "")
+// segmentedOf is a segmented control choosing one of values for a setting.
+func (a *App) segmentedOf(label string, values []string, get func() string, set func(string), labels ...string) {
+	sel := bound(a, func() int { return max(slices.Index(values, get()), 0) }, func(i int) { set(values[i]) })
+	ui.Segmented(sel, labels...).Label(label)
+}
 
-	modes := []string{"system", "light", "dark"}
-	a.prefRow(c, "appearance", locales.Appearance(), locales.AppearanceDesc(), func() {
-		i := max(slices.Index(modes, set.Appearance), 0)
-		if ui.Segmented(c.Key("seg"), &i, locales.FollowSystem(), locales.Light(), locales.Dark()).
-			Label(locales.Appearance()).Changed() {
-			a.SetAppearance(modes[i])
-		}
+// switchOf is a switch for a setting.
+func (a *App) switchOf(label string, get func() bool, set func(bool)) {
+	ui.Switch(bound(a, get, set), "").Label(label)
+}
+
+func (a *App) prefsGeneral() {
+	set := &a.settings
+	a.sectionTitle(locales.SecGeneral(), "")
+	a.prefRow(locales.Appearance(), locales.AppearanceDesc(), func() {
+		a.segmentedOf(locales.Appearance(), []string{"system", "light", "dark"}, func() string { return set.Appearance }, a.SetAppearance,
+			locales.FollowSystem(), locales.Light(), locales.Dark())
 	})
-	langs := []string{"system", "zh-Hans", "en"}
-	a.prefRow(c, "language", locales.Language(), locales.LanguageDesc(), func() {
-		i := max(slices.Index(langs, set.Language), 0)
-		if ui.Segmented(c.Key("seg"), &i, locales.FollowSystem(), "简体中文", "English").
-			Label(locales.Language()).Changed() {
-			a.SetLanguage(langs[i])
-		}
+	a.prefRow(locales.Language(), locales.LanguageDesc(), func() {
+		a.segmentedOf(locales.Language(), []string{"system", "zh-Hans", "en"}, func() string { return set.Language }, a.SetLanguage,
+			locales.FollowSystem(), "简体中文", "English")
 	})
-	a.prefRow(c, "accent", locales.AccentColor(), "", func() {
-		ui.Row(c).Gap(10).Role(ui.RoleRadioGroup).Label(locales.AccentColor()).Children(func() {
+	a.prefRow(locales.AccentColor(), "", func() {
+		ui.Row().Style(s.Gap(10)).Role(ui.RoleRadioGroup).Label(locales.AccentColor()).Children(func() {
 			for _, hex := range theme.AccentPresets {
-				on := strings.EqualFold(set.Accent, hex)
-				sw := ui.ButtonBase(c.Key(hex)).Size(24, 24).Radius(12).
-					Background(theme.Accent(hex, c.Theme().Dark)).Role(ui.RoleRadio).Checked(on).Label(hex)
-				if on {
-					sw.Border(2, a.pal.Bg).Shadow(0, 0, 0, 2, theme.Accent(hex, c.Theme().Dark))
-				}
-				if sw.Clicked() && !on {
-					a.SetAccent(hex)
-				}
+				on := func() bool { a.follow(); return strings.EqualFold(set.Accent, hex) }
+				swatch := s.LightDark(theme.Accent(hex, false), theme.Accent(hex, true))
+				ui.ButtonBase().Style(s.Size(24, 24), s.Radius(12), s.Background(swatch),
+					s.When(on, s.BorderWidth(2), s.BorderColor(p.Bg), s.Shadow(s.BoxShadow{Spread: 2, Color: swatch}))).
+					Role(ui.RoleRadio).Checked(on).Label(hex).OnClick(func() {
+					if !strings.EqualFold(set.Accent, hex) {
+						a.SetAccent(hex)
+					}
+				})
 			}
 		})
 	})
-	a.prefRow(c, "hold", locales.HoldHintLabel(modName()), locales.HoldHintDesc(), func() {
-		on := set.HoldHint
-		if ui.Switch(c.Key("sw"), &on).Label(locales.HoldHintLabel(modName())).Changed() {
-			a.SetHoldHint(on)
-		}
+	a.prefRow(locales.HoldHintLabel(modName()), locales.HoldHintDesc(), func() {
+		a.switchOf(locales.HoldHintLabel(modName()), func() bool { return set.HoldHint }, a.SetHoldHint)
 	})
-	a.prefRow(c, "tray", trayLabel(), locales.TrayDesc(), func() {
-		on := set.Tray
-		if ui.Switch(c.Key("sw"), &on).Label(trayLabel()).Changed() {
-			a.SetTray(on)
-		}
+	a.prefRow(trayLabel(), locales.TrayDesc(), func() {
+		a.switchOf(trayLabel(), func() bool { return set.Tray }, a.SetTray)
 	})
-	a.prefRow(c, "login", locales.OpenAtLoginLabel(), locales.OpenAtLoginDesc(), func() {
-		on := set.OpenAtLogin
-		if ui.Switch(c.Key("sw"), &on).Label(locales.OpenAtLoginLabel()).Changed() {
+	a.prefRow(locales.OpenAtLoginLabel(), locales.OpenAtLoginDesc(), func() {
+		a.switchOf(locales.OpenAtLoginLabel(), func() bool { return set.OpenAtLogin }, func(on bool) {
 			a.prefs.loginErr = ""
 			if err := a.SetOpenAtLogin(on); err != nil {
 				a.prefs.loginErr = err.Error()
 			}
-		}
+		})
 	})
-	if a.prefs.loginErr != "" {
-		ui.Text(c, a.prefs.loginErr).FontSize(12).TextColor(a.pal.Danger)
-	}
+	ui.Text(func() string { a.follow(); return a.prefs.loginErr }).Style(s.FontSize(12), s.TextColor(p.Danger)).
+		Hidden(func() bool { a.follow(); return a.prefs.loginErr == "" })
 }
 
-func (a *App) prefsShortcuts(c *ui.Context) {
-	p := a.pal
+var (
+	recBox = s.Of(row, s.Gap(8), s.Align(s.Center), s.Height(28), s.Padding(0, 10), s.Radius(6), s.BorderWidth(1.5))
+	keyCap = s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(p.Text2), s.MinWidth(22), s.Height(22), s.TextAlign(s.Center),
+		s.Padding(2, 6), s.Radius(4), s.Background(p.Badge), s.BorderWidth(1), s.BorderColor(p.BtnLine))
+	globalTag = s.Of(s.FontSize(11), s.Radius(4), s.Padding(1, 6))
+)
+
+func (a *App) prefsShortcuts() {
 	pg := &a.prefs
-	table := a.Shortcuts()
-	a.sectionTitle(c, locales.SecShortcuts(), locales.ShortcutsDesc())
+	a.sectionTitle(locales.SecShortcuts(), locales.ShortcutsDesc())
 	for _, act := range keys.Customizable {
-		recording := pg.recording == act
-		ui.Column(c.Key(string(act))).Gap(6).Padding(12, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.LineSoft).Children(func() {
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, actionLabel(act)).FontSize(13.5).FontWeight(500)
+		recording := func() bool { a.follow(); return pg.recording == act }
+		ui.Column().Style(s.Gap(6), s.Padding(12, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.LineSoft)).Children(func() {
+			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(actionLabel(act)).Style(s.FontSize(13.5), s.FontWeight(s.Medium))
 						if keys.IsGlobal(act) {
-							ui.Text(c, locales.GlobalBadge()).FontSize(11).TextColor(a.acc.Accent).
-								Background(a.acc.Sel).Radius(4).Padding(1, 6)
+							ui.Text(locales.GlobalBadge()).Style(globalTag,
+								s.TextColor(a.accentOf(func(x accentShades) s.Color { return x.Accent })),
+								s.Background(a.accentOf(func(x accentShades) s.Color { return x.Sel })))
 						}
 					})
-					ui.Text(c, actionDesc(act)).FontSize(12).TextColor(p.Muted)
+					ui.Text(actionDesc(act)).Style(s.FontSize(12), muted)
 				})
-				if recording {
-					rec := ui.Box(c.Key("rec")).Row().Gap(8).AlignItems(ui.Center).Height(28).Padding(0, 10).Radius(6).
-						Border(1.5, a.acc.Accent).Background(a.acc.Sel).Focusable().Role(ui.RoleStatus).
-						Label(locales.Recording()).HandleInput(a.record)
-					if pg.focusRec {
-						rec.Focus()
-						pg.focusRec = false
+				ui.DynamicOn(recording, func(rec bool) {
+					if !rec {
+						keyCaps(func() string { a.follow(); return keys.Display(a.Shortcuts()[act], runtime.GOOS) })
+						return
 					}
-					rec.Children(func() {
-						ui.Text(c, locales.Recording()).FontSize(12.5).TextColor(p.Text)
-						ui.Text(c, locales.EscCancels(keyName("esc"))).FontSize(12).TextColor(p.Muted)
+					ui.Box().Style(recBox, s.BorderColor(a.accentOf(func(x accentShades) s.Color { return x.Accent })),
+						s.Background(a.accentOf(func(x accentShades) s.Color { return x.Sel }))).
+						Focusable().Role(ui.RoleStatus).Label(locales.Recording()).OnKey(a.record).AutoFocus().Children(func() {
+						ui.Text(locales.Recording()).Style(s.FontSize(12.5), s.TextColor(p.Text))
+						ui.Text(locales.EscCancels(keyName("esc"))).Style(s.FontSize(12), muted)
 					})
-				} else {
-					keyCaps(c, p, keys.Display(table[act], runtime.GOOS))
-				}
-				label := locales.Change()
-				if recording {
-					label = locales.Cancel()
-				}
-				b := a.outlineButton(c, "change", label, "")
-				b.Height(28)
-				if b.Clicked() {
-					if recording {
-						a.stopRecording()
-					} else {
-						a.stopRecording()
+				})
+				a.outlineButtonOf(func() string {
+					if recording() {
+						return locales.Cancel()
+					}
+					return locales.Change()
+				}, "").Style(s.Height(28)).OnClick(func() {
+					was := pg.recording == act
+					a.stopRecording()
+					if !was {
 						a.startRecording(act)
 					}
-				}
+					a.changed()
+				})
 			})
-			if msg := pg.errs[act]; msg != "" {
-				ui.Text(c, msg).FontSize(12).TextColor(p.Danger).Role(ui.RoleAlert)
-			}
+			ui.Text(func() string { a.follow(); return pg.errs[act] }).Style(s.FontSize(12), s.TextColor(p.Danger)).
+				Role(ui.RoleAlert).Hidden(func() bool { a.follow(); return pg.errs[act] == "" })
 		})
 	}
-	ui.Row(c).Justify(ui.End).Padding(16, 0, 0, 0).Children(func() {
-		if a.outlineButton(c, "reset", locales.ResetShortcuts(), "").Clicked() {
+	ui.Row().Style(s.Justify(s.End), s.Padding(16, 0, 0, 0)).Children(func() {
+		a.outlineButton(locales.ResetShortcuts(), "").OnClick(func() {
 			a.stopRecording()
 			pg.errs = map[keys.Action]string{}
 			if err := a.ResetShortcuts(); err != nil {
 				pg.errs[keys.Summon] = shortcutErrorText(&ShortcutError{System: err}, a.Shortcuts()[keys.Summon])
 			}
-		}
+			a.changed()
+		})
 	})
 }
 
 // keyCaps draws a shortcut as key caps: ⌘ and K, or Ctrl and K.
-func keyCaps(c *ui.Context, p *theme.Palette, display string) {
-	var caps []string
-	if runtime.GOOS == "darwin" {
-		for _, r := range display {
-			caps = append(caps, string(r))
+func keyCaps(display func() string) {
+	caps := func() []string {
+		d := display()
+		if runtime.GOOS != "darwin" {
+			return strings.Split(d, "+")
 		}
-	} else {
-		caps = strings.Split(display, "+")
+		var out []string
+		for _, r := range d {
+			out = append(out, string(r))
+		}
+		return out
 	}
-	ui.Row(c).Gap(4).Label(display).Children(func() {
-		for i, k := range caps {
-			ui.Text(c.Key(i), k).FontSize(12).FontWeight(500).TextColor(p.Text2).MinWidth(22).Height(22).
-				TextAlign(ui.Center).Padding(2, 6).Radius(4).Background(p.Badge).Border(1, p.BtnLine).AccessHidden(true)
-		}
+	ui.Row().Style(s.Gap(4)).Label(display).Children(func() {
+		ui.Dynamic(func() {
+			for _, k := range caps() {
+				ui.Text(k).Style(keyCap).AccessHidden(true)
+			}
+		})
 	})
 }
 
-func (a *App) prefsEditing(c *ui.Context) {
-	p := a.pal
+func (a *App) prefsEditing() {
 	pg := &a.prefs
 	set := &a.settings
-	a.sectionTitle(c, locales.SecEditing(), locales.FidelityDesc())
-	ui.Column(c).Gap(8).Padding(4, 0, 16, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.LineSoft).Children(func() {
-		for i, s := range []string{locales.FidelityPaste(), locales.FidelityQuotes(), locales.FidelityAutocorrect(), locales.FidelityWhitespace()} {
-			on := true
-			ui.Checkbox(c.Key(i), &on, s).Disabled(true).DimDisabled(false)
+	a.sectionTitle(locales.SecEditing(), locales.FidelityDesc())
+	ui.Column().Style(s.Gap(8), s.Padding(4, 0, 16, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.LineSoft)).Children(func() {
+		for _, label := range []string{locales.FidelityPaste(), locales.FidelityQuotes(), locales.FidelityAutocorrect(), locales.FidelityWhitespace()} {
+			ui.Checkbox(ui.NewSignal(true), label).Disabled(true)
 		}
 	})
 	if pg.fonts == nil {
@@ -507,134 +521,153 @@ func (a *App) prefsEditing(c *ui.Context) {
 			}
 		}
 	}
-	a.prefRow(c, "font", locales.EditorFont(), locales.MonoOnly(), func() {
-		chosen := set.EditorFont
-		if chosen == "" {
-			chosen = locales.SystemMonospace()
-		}
-		if ui.Select(c.Key("family"), &chosen, pg.fonts).Label(locales.EditorFont()).Width(220).Changed() {
-			family := chosen
+	a.prefRow(locales.EditorFont(), locales.MonoOnly(), func() {
+		chosen := bound(a, func() string {
+			if set.EditorFont == "" {
+				return locales.SystemMonospace()
+			}
+			return set.EditorFont
+		}, func(family string) {
 			if family == locales.SystemMonospace() {
 				family = ""
 			}
 			a.SetEditorFont(family, set.EditorSize)
+		})
+		ui.Select(chosen, pg.fonts).Label(locales.EditorFont()).Style(s.Width(220))
+	})
+	a.prefRow(locales.EditorSize(), "", func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			a.outlineIconButton(iconMinus, "−").Style(s.Width(32)).
+				Disabled(func() bool { a.follow(); return set.EditorSize <= MinEditorSize }).
+				OnClick(func() { a.SetEditorFont(set.EditorFont, set.EditorSize-0.5) })
+			ui.Text(func() string { a.follow(); return fmt.Sprintf("%g", set.EditorSize) }).
+				Style(s.FontSize(13), tnum, s.MinWidth(36), s.TextAlign(s.Center)).Role(ui.RoleStatus).Label(locales.EditorSize())
+			a.outlineIconButton(iconPlus, "+").Style(s.Width(32)).
+				Disabled(func() bool { a.follow(); return set.EditorSize >= MaxEditorSize }).
+				OnClick(func() { a.SetEditorFont(set.EditorFont, set.EditorSize+0.5) })
+		})
+	})
+	ui.Text("curl -X POST 'https://api.example.com/v2/orders' -d '{\"page_size\": 50}'  “”—").Style(
+		s.Font(func() string { a.follow(); return fontOrMono(set.EditorFont) }),
+		s.FontSize(func() float32 { a.follow(); return set.EditorSize }),
+		s.FontFeatures(theme.NoLigatures), s.TextColor(p.Text), s.Padding(12, 16), s.Radius(8),
+		s.Background(p.Sunken), s.BorderWidth(1), s.BorderColor(p.Line), s.Margin(12, 0, 0, 0))
+}
+
+var (
+	infoBox = s.Of(row, s.Gap(10), s.Align(s.Start), s.Padding(12, 14), s.Radius(8), s.Background(p.Info), s.Margin(16, 0, 8, 0))
+	logBox  = s.Of(s.Align(s.Stretch), s.Radius(8), s.BorderWidth(1), s.BorderColor(p.Line), s.Overflow(s.Clip))
+	logRowS = s.Of(row, s.Gap(12), s.Align(s.Center), s.Padding(8, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.LineSoft))
+)
+
+func (a *App) prefsAgent() {
+	pg := &a.prefs
+	set := &a.settings
+	a.sectionTitle(locales.SecAgent(), locales.AgentDesc())
+	a.prefRow(locales.AgentAccessLabel(), locales.AgentAccessDesc(), func() {
+		a.switchOf(locales.AgentAccessLabel(), func() bool { return set.AgentAccess }, a.SetAgentAccess)
+	})
+	a.prefRow(locales.AgentMaskLabel(), locales.AgentMaskDesc(), func() {
+		a.switchOf(locales.AgentMaskLabel(), func() bool { return set.AgentMask }, a.SetAgentMask)
+	})
+	a.prefRow(locales.AgentRenameLabel(), locales.AgentRenameDesc(), func() {
+		a.switchOf(locales.AgentRenameLabel(), func() bool { return set.AgentRename }, a.SetAgentRename)
+	})
+	ui.Row().Style(infoBox).Children(func() {
+		ui.Icon(iconInfo).Style(s.Size(15, 15), muted)
+		ui.Text(locales.AgentInfo()).Style(s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(p.Text2), s.Shrink(1))
+	})
+	a.agentInstall()
+
+	// Access log.
+	ui.Row().Style(s.Align(s.Center), s.Margin(24, 0, 8, 0)).Children(func() {
+		ui.Text(locales.AccessLog()).Style(s.FontSize(14), s.FontWeight(s.Semibold)).Role(ui.RoleHeading)
+	})
+	ui.Show(func() bool { a.follow(); return len(pg.log) == 0 }, func() {
+		ui.Text(locales.AccessLogEmpty()).Style(s.FontSize(12.5), muted, s.Padding(12, 0))
+	}, func() {
+		ui.Column().Style(logBox).Role(ui.RoleTable).Label(locales.AccessLog()).Children(func() {
+			logLine(true, nil, locales.ColTime(), locales.ColSource(), locales.ColAction(), locales.ColSnippet())
+			ui.Dynamic(func() {
+				a.follow()
+				now, loc := time.Now(), i18n.Locale()
+				for _, e := range pg.log {
+					var undo func()
+					if e.undo {
+						undo = func() {
+							a.outlineButton(locales.Undo(), "").Style(s.Height(24)).OnClick(func() { a.undoRetitle(e) })
+						}
+					}
+					logLine(false, undo, relTime(now, e.At, loc), e.Client, opText(e.Entry), e.target)
+				}
+			})
+		})
+	})
+}
+
+// logLine is a row of the access log; extra, when not nil, follows the
+// last cell: Undo on an agent's rename.
+func logLine(head bool, extra func(), cells ...string) {
+	r := ui.Row().Style(logRowS).Role(ui.RoleRow)
+	if head {
+		r.Style(s.Background(p.Status))
+	}
+	r.Children(func() {
+		for i, cell := range cells {
+			t := ui.Text(cell).Style(s.FontSize(12), s.SingleLine(true))
+			switch i {
+			case 0:
+				t.Style(s.Width(110), tnum)
+			case 1:
+				t.Style(s.Width(100))
+			case 2:
+				t.Style(s.Grow(1), s.Shrink(1), mono)
+			case 3:
+				t.Style(s.Width(180))
+			}
+			if head {
+				t.Style(muted, s.FontWeight(s.Medium)).Role(ui.RoleColumnHeader)
+			} else {
+				t.Role(ui.RoleCell)
+			}
+		}
+		if extra != nil {
+			extra()
 		}
 	})
-	a.prefRow(c, "size", locales.EditorSize(), "", func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if a.outlineIconButton(c, "smaller", iconMinus, "−").Width(32).Disabled(set.EditorSize <= MinEditorSize).Clicked() {
-				a.SetEditorFont(set.EditorFont, set.EditorSize-0.5)
-			}
-			ui.Text(c, fmt.Sprintf("%g", set.EditorSize)).FontSize(13).FontFeatures("tnum").MinWidth(36).TextAlign(ui.Center).
-				Role(ui.RoleStatus).Label(locales.EditorSize())
-			if a.outlineIconButton(c, "larger", iconPlus, "+").Width(32).Disabled(set.EditorSize >= MaxEditorSize).Clicked() {
-				a.SetEditorFont(set.EditorFont, set.EditorSize+0.5)
+}
+
+func (a *App) prefsStorage() {
+	pg := &a.prefs
+	a.sectionTitle(locales.SecStorage(), locales.StorageDesc())
+	dir := a.d.DataDir
+	a.prefRow(locales.DataFolder(), "", func() {
+		ui.Text(dir).Style(mono, s.FontSize(12), s.TextColor(p.Text2), s.Shrink(1)).Selectable()
+		a.outlineButton(locales.ShowInFolder(), "").Style(s.Height(28)).OnClick(func() {
+			if a.d.Platform != nil {
+				a.d.Platform.ShowInFolder(filepath.Join(dir, paths.DBFile))
 			}
 		})
 	})
-	ui.Text(c, "curl -X POST 'https://api.example.com/v2/orders' -d '{\"page_size\": 50}'  “”—").
-		Font(set.EditorFont).FontSize(set.EditorSize).TextColor(p.Text).Padding(12, 16).Radius(8).
-		Background(p.Sunken).Border(1, p.Line).Margin(12, 0, 0, 0).Font(fontOrMono(set.EditorFont)).FontFeatures(monoFeatures...)
+	a.prefRow(locales.StoredLabel(), "", func() {
+		ui.Text(func() string {
+			a.follow()
+			st := pg.storage
+			return locales.StoredCounts(st.snippets, st.versions, humanBytes(st.bytes))
+		}).Style(s.FontSize(12.5), s.TextColor(p.Text2), tnum)
+	})
 }
 
-// fontOrMono is the editor font setting as a family: "" is the system's
-// monospaced font.
-func fontOrMono(f string) string {
-	if f == "" {
-		return "monospace"
+func (a *App) prefsAbout() {
+	a.sectionTitle(locales.SecAbout(), "")
+	brandMark(36).Style(s.Margin(4, 0, 8, 0))
+	v := ""
+	if a.d.Platform != nil {
+		v = a.d.Platform.Version()
 	}
-	return f
-}
-
-func (a *App) prefsAgent(c *ui.Context) {
-	p := a.pal
-	pg := &a.prefs
-	set := &a.settings
-	a.sectionTitle(c, locales.SecAgent(), locales.AgentDesc())
-	a.prefRow(c, "access", locales.AgentAccessLabel(), locales.AgentAccessDesc(), func() {
-		on := set.AgentAccess
-		if ui.Switch(c.Key("sw"), &on).Label(locales.AgentAccessLabel()).Changed() {
-			a.SetAgentAccess(on)
-		}
-	})
-	a.prefRow(c, "mask", locales.AgentMaskLabel(), locales.AgentMaskDesc(), func() {
-		on := set.AgentMask
-		if ui.Switch(c.Key("sw"), &on).Label(locales.AgentMaskLabel()).Changed() {
-			a.SetAgentMask(on)
-		}
-	})
-	a.prefRow(c, "rename", locales.AgentRenameLabel(), locales.AgentRenameDesc(), func() {
-		on := set.AgentRename
-		if ui.Switch(c.Key("sw"), &on).Label(locales.AgentRenameLabel()).Changed() {
-			a.SetAgentRename(on)
-		}
-	})
-	ui.Row(c).Gap(10).AlignItems(ui.Start).Padding(12, 14).Radius(8).Background(p.Info).Margin(16, 0, 8, 0).Children(func() {
-		ui.Icon(c, iconInfo).Size(15, 15).TextColor(p.Muted)
-		ui.Text(c, locales.AgentInfo()).FontSize(12.5).LineHeight(1.5).TextColor(p.Text2).Shrink(1)
-	})
-	a.agentInstall(c)
-
-	// Access log.
-	if !pg.logLoaded {
-		pg.logLoaded = true
-		a.loadAccessLog()
-	}
-	ui.Row(c).AlignItems(ui.Center).Margin(24, 0, 8, 0).Children(func() {
-		ui.Text(c, locales.AccessLog()).FontSize(14).FontWeight(600).Role(ui.RoleHeading)
-	})
-	if len(pg.log) == 0 {
-		ui.Text(c, locales.AccessLogEmpty()).FontSize(12.5).TextColor(p.Muted).Padding(12, 0)
-		return
-	}
-	now := time.Now()
-	loc := i18n.Locale()
-	ui.Column(c.Key("log")).AlignItems(ui.Stretch).Radius(8).Border(1, p.Line).Clip().Role(ui.RoleTable).
-		Label(locales.AccessLog()).Children(func() {
-		// extra, when not nil, follows the last cell: Undo on an agent's rename.
-		row := func(key string, head bool, extra func(), cells ...string) {
-			r := ui.Row(c.Key(key)).Gap(12).AlignItems(ui.Center).Padding(8, 12).BorderWidth(0, 0, 1, 0).
-				BorderColor(p.LineSoft).Role(ui.RoleRow)
-			if head {
-				r.Background(p.Status)
-			}
-			r.Children(func() {
-				for i, cell := range cells {
-					t := ui.Text(c.Key(i), cell).FontSize(12).SingleLine()
-					switch i {
-					case 0:
-						t.Width(110).FontFeatures("tnum")
-					case 1:
-						t.Width(100)
-					case 2:
-						t.Grow(1).Shrink(1).Font(monoFont).FontFeatures(monoFeatures...)
-					case 3:
-						t.Width(180)
-					}
-					if head {
-						t.TextColor(p.Muted).FontWeight(500).Role(ui.RoleColumnHeader)
-					} else {
-						t.Role(ui.RoleCell)
-					}
-				}
-				if extra != nil {
-					extra()
-				}
-			})
-		}
-		row("head", true, nil, locales.ColTime(), locales.ColSource(), locales.ColAction(), locales.ColSnippet())
-		for i, e := range pg.log {
-			var undo func()
-			if e.undo {
-				undo = func() {
-					if a.outlineButton(c, "undo", locales.Undo(), "").Height(24).Clicked() {
-						a.undoRetitle(e)
-					}
-				}
-			}
-			row(fmt.Sprint(i), false, undo, relTime(now, e.At, loc), e.Client, opText(e.Entry), e.target)
-		}
-	})
+	ui.Text(v).Style(s.FontSize(12.5), muted, tnum).Selectable()
+	ui.Text(locales.AboutDesc()).Style(s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(p.Text2), s.Margin(12, 0, 0, 0), s.MaxWidth(520))
+	ui.Text(locales.SchemaVersion(store.LatestVersion())).Style(s.FontSize(12), faint, s.Margin(12, 0, 0, 0))
 }
 
 // opText writes an access as a command line would. A rename shows the
@@ -675,7 +708,7 @@ func (a *App) loadAccessLog() {
 		return
 	}
 	st := a.d.Service.Store
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if _, err := os.Stat(path); err != nil {
 			return nil // no agent has read anything yet
 		}
@@ -715,32 +748,10 @@ func (a *App) loadAccessLog() {
 	})
 }
 
-func (a *App) prefsStorage(c *ui.Context) {
-	p := a.pal
-	pg := &a.prefs
-	a.sectionTitle(c, locales.SecStorage(), locales.StorageDesc())
-	if !pg.storage.loaded {
-		pg.storage.loaded = true
-		a.loadStorage()
-	}
-	dir := a.d.DataDir
-	a.prefRow(c, "dir", locales.DataFolder(), "", func() {
-		ui.Text(c, dir).Font(monoFont).FontFeatures(monoFeatures...).FontSize(12).TextColor(p.Text2).Shrink(1).Selectable()
-		if a.outlineButton(c, "reveal", locales.ShowInFolder(), "").Height(28).Clicked() && a.d.Platform != nil {
-			a.d.Platform.ShowInFolder(filepath.Join(dir, paths.DBFile))
-		}
-	})
-	s := pg.storage
-	a.prefRow(c, "counts", locales.StoredLabel(), "", func() {
-		ui.Text(c, locales.StoredCounts(s.snippets, s.versions, humanBytes(s.bytes))).FontSize(12.5).
-			TextColor(p.Text2).FontFeatures("tnum")
-	})
-}
-
 func (a *App) loadStorage() {
 	st := a.d.Service.Store
 	dir := a.d.DataDir
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		var info storageInfo
 		info.loaded = true
 		info.snippets, _ = st.Count(a.ctx())
@@ -766,19 +777,6 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-func (a *App) prefsAbout(c *ui.Context) {
-	p := a.pal
-	a.sectionTitle(c, locales.SecAbout(), "")
-	brandMark(c, 36, p.Text).Margin(4, 0, 8, 0)
-	v := ""
-	if a.d.Platform != nil {
-		v = a.d.Platform.Version()
-	}
-	ui.Text(c, v).FontSize(12.5).TextColor(p.Muted).FontFeatures("tnum").Selectable()
-	ui.Text(c, locales.AboutDesc()).FontSize(12.5).LineHeight(1.5).TextColor(p.Text2).Margin(12, 0, 0, 0).MaxWidth(520)
-	ui.Text(c, locales.SchemaVersion(store.LatestVersion())).FontSize(12).TextColor(p.Faint).Margin(12, 0, 0, 0)
-}
-
 // modName is the primary modifier as the platform writes it.
 func modName() string {
 	if runtime.GOOS == "darwin" {
@@ -792,4 +790,13 @@ func trayLabel() string {
 		return locales.TrayLabelMac()
 	}
 	return locales.TrayLabelWin()
+}
+
+// fontOrMono is the editor font setting as a family: "" is the system's
+// monospaced font.
+func fontOrMono(f string) string {
+	if f == "" {
+		return "monospace"
+	}
+	return f
 }

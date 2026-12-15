@@ -1,11 +1,14 @@
-// Package theme builds the window's ui.Theme from the design tokens: the
-// palette of the appearance, the accent and its derived shades, radii and
-// spacing. Views read colors from the Palette, never literals.
+// Package theme builds the window's themes from the design tokens: the
+// palette of each appearance, the accent and its derived shades, radii and
+// spacing. Views read colors from P, never literals: each of P's colors is
+// a pair of the light one and the dark one, which shows as the window's
+// appearance is.
 package theme
 
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,12 +26,13 @@ const (
 // as one glyph unless contextual alternates and ligatures are off.
 const NoLigatures = "calt=0,liga=0"
 
-// Derived are the accent's shades from tokens.json's rules.
+// Derived are the accent's shades from tokens.json's rules, each a pair of
+// the light appearance's and the dark one's.
 type Derived struct {
-	Accent   ui.Color
-	OnAccent ui.Color // white or #111111, whichever contrasts more
-	Sel      ui.Color // selected rows, active nav item
-	SelLine  ui.Color // selected card outline
+	Accent   s.Color
+	OnAccent s.Color // white or #111111, whichever contrasts more
+	Sel      s.Color // selected rows, active nav item
+	SelLine  s.Color // selected card outline
 }
 
 // For returns the palette of an appearance.
@@ -40,7 +44,7 @@ func For(dark bool) *Palette {
 }
 
 // Accent returns the accent for an appearance: presets are lifted on dark.
-func Accent(hex string, dark bool) ui.Color {
+func Accent(hex string, dark bool) s.Color {
 	if hex == "" {
 		hex = DefaultAccent
 	}
@@ -49,44 +53,58 @@ func Accent(hex string, dark bool) ui.Color {
 			hex = l
 		}
 	}
-	return ui.Hex(hex)
+	return s.Hex(hex)
 }
 
-// Derive computes the accent's shades over a palette.
-func Derive(p *Palette, accent ui.Color, dark bool) Derived {
-	sel, line := float32(0.10), float32(0.30)
+// derive computes the accent's shades over one appearance's palette.
+func derive(p *Palette, accent s.Color, dark bool) (acc, on, sel, line s.Color) {
+	selT, lineT := float32(0.10), float32(0.30)
 	if dark {
-		sel, line = 0.20, 0.45
+		selT, lineT = 0.20, 0.45
 	}
-	on := ui.Hex("#FFFFFF")
-	if contrast(accent, ui.Hex("#111111")) > contrast(accent, on) {
-		on = ui.Hex("#111111")
+	on = s.Hex("#FFFFFF")
+	if contrast(accent, s.Hex("#111111")) > contrast(accent, on) {
+		on = s.Hex("#111111")
 	}
+	return accent, on, p.Bg.Mix(accent, selT), p.Bg.Mix(accent, lineT)
+}
+
+// Derive returns the shades of accentHex, light and dark paired. The pairs
+// are interned: call it as the accent changes, not in a binding that runs
+// often.
+func Derive(accentHex string) Derived {
+	la, lo, ls, ll := derive(&Light, Accent(accentHex, false), false)
+	da, do, ds, dl := derive(&Dark, Accent(accentHex, true), true)
 	return Derived{
-		Accent:   accent,
-		OnAccent: on,
-		Sel:      p.Bg.Mix(accent, sel),
-		SelLine:  p.Bg.Mix(accent, line),
+		Accent:   s.LightDark(la, da),
+		OnAccent: s.LightDark(lo, do),
+		Sel:      s.LightDark(ls, ds),
+		SelLine:  s.LightDark(ll, dl),
 	}
 }
 
-// Build returns the ui.Theme of the window.
-func Build(dark bool, accentHex string) (*ui.Theme, *Palette, Derived) {
+// Themes returns the window's light and dark themes for an accent.
+func Themes(accentHex string) (light, dark *ui.Theme) {
+	return build(false, accentHex), build(true, accentHex)
+}
+
+func build(dark bool, accentHex string) *ui.Theme {
 	p := For(dark)
 	base := ui.LightTheme()
 	if dark {
 		base = ui.DarkTheme()
 	}
 	acc := Accent(accentHex, dark)
-	d := Derive(p, acc, dark)
+	_, on, _, _ := derive(p, acc, dark)
 	t := *base.WithAccent(acc)
 	t.Background = p.Bg
 	t.Surface = p.Btn
+	t.SurfaceHover = p.Chrome
 	t.Border = p.BtnLine
 	t.Text = p.Text
 	t.TextMuted = p.Muted
 	t.Danger = p.Danger
-	t.AccentText = d.OnAccent
+	t.AccentText = on
 	t.Selection = p.Bg.Mix(acc, map[bool]float32{false: 0.22, true: 0.38}[dark])
 	t.Inverse = p.Toast
 	t.InverseText = p.ToastText
@@ -94,10 +112,10 @@ func Build(dark bool, accentHex string) (*ui.Theme, *Palette, Derived) {
 	t.Spacing = 4
 	t.FontSize = UIFontSize
 	t.Font = UIFamily
-	return &t, p, d
+	return &t
 }
 
-func luminance(c ui.Color) float64 {
+func luminance(c s.Color) float64 {
 	lin := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= 0.04045 {
@@ -108,7 +126,7 @@ func luminance(c ui.Color) float64 {
 	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
-func contrast(a, b ui.Color) float64 {
+func contrast(a, b s.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {
 		la, lb = lb, la

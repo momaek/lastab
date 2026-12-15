@@ -39,6 +39,8 @@ jobs:
         run: GOOS=windows go vet ./... && GOOS=linux go vet ./...
       - name: Test
         run: go test ./...
+      - name: Native UI reads and writes signals where they work
+        run: go tool mygo vet .
       - name: Catalogs are complete
         run: go tool mygo i18n check
       - name: Chinese text is spaced from Latin text

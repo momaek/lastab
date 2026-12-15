@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -33,7 +34,7 @@ type history struct {
 	versions []versionRow
 	loaded   bool
 	sel      int
-	mode     int
+	mode     *ui.Signal[int]
 	gen      int
 
 	diff    *editor.DiffState
@@ -51,18 +52,28 @@ type versionRow struct {
 func (a *App) OpenHistory() {
 	a.switcher.open = false
 	t := a.Active()
-	a.history = history{open: true, tab: t, mode: modeDiff}
+	a.history = history{open: true, tab: t, mode: ui.NewSignal(modeDiff)}
 	a.loadHistory(true)
+	a.changed()
 }
 
 // CloseHistory goes back to the editor.
 func (a *App) CloseHistory() {
 	a.history = history{}
 	a.focusEditor = true
+	a.changed()
 }
 
 // HistoryOpen reports whether Version history shows.
 func (a *App) HistoryOpen() bool { return a.history.open }
+
+// followHistory has the history follow the active snippet.
+func (a *App) followHistory() {
+	if a.history.open && a.history.tab != a.Active() {
+		a.history = history{open: true, tab: a.Active(), mode: ui.NewSignal(modeDiff)}
+		a.loadHistory(true)
+	}
+}
 
 // loadHistory reads the versions again, selecting the one before the
 // current, or the current alone.
@@ -80,7 +91,7 @@ func (a *App) loadHistory(snapshot bool) {
 	}
 	id, body := t.id, t.Body()
 	svc := a.d.Service
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if snapshot {
 			svc.Snapshot(a.ctx(), id, body, store.ReasonPaused)
 		}
@@ -198,7 +209,7 @@ func (a *App) RestoreSelected(now time.Time) {
 	t.flushNow = true
 	t.snapVer = t.buf().Version() // recorded below, not again when typing pauses
 	id := t.id
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if err := a.d.Service.RecordRestore(a.ctx(), id, before, restored, fromID); err != nil {
 			a.d.Log.Error("restore", "err", err)
 		}
@@ -217,7 +228,7 @@ func (a *App) undoRestore(t *Tab, before string) {
 	t.flushNow = true
 	t.snapVer = t.buf().Version()
 	id := t.id
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		a.d.Service.Snapshot(a.ctx(), id, before, store.ReasonPaused)
 		return func() {
 			if a.history.open && a.history.tab == t {
@@ -225,7 +236,7 @@ func (a *App) undoRestore(t *Tab, before string) {
 			}
 		}
 	})
-	a.showToast(locales.UndoneToast(), 3*time.Second, "", nil, a.frameNow)
+	a.showToast(locales.UndoneToast(), 3*time.Second, "", nil, a.now())
 }
 
 // CopyVersion copies the selected version's text exactly.
@@ -241,188 +252,230 @@ func (a *App) moveHistory(d int) {
 		return
 	}
 	h.sel = min(max(h.sel+d, 0), len(h.versions)-1)
+	a.changed()
+}
+
+func (a *App) selectVersion(i int) {
+	a.history.sel = i
+	a.changed()
+}
+
+// diffTheme is the comparison's look over the editor's default.
+var diffTheme = &editor.Theme{Background: p.Bg, Text: p.Text, Added: p.AddText, Deleted: p.DelText}
+
+var histFont = editor.Font{Family: theme.MonoEditor, Size: 13, Features: theme.NoLigatures}
+
+// build makes the diff and the full text of the selected version.
+func (h *history) build() {
+	v := h.selected()
+	if v == nil || h.builtID == v.ID {
+		return
+	}
+	h.builtID = v.ID
+	// Masked, as lists are, and compared as snippets rather than files:
+	// no "No newline at end of file" notes. Copy and restore use the
+	// versions' own text.
+	old := editor.NewBuffer(diffText(v.Body))
+	cur := editor.NewBuffer(diffText(h.tab.Body()))
+	h.diff = &editor.DiffState{
+		Old: old, New: cur, Layout: editor.DiffUnified, Indicators: editor.DiffClassic,
+		Wrap: true, Font: histFont, LineHeight: 22.0 / 13, ContextLines: 3,
+	}
+	h.full = &editor.State{Buffer: old, ReadOnly: true, SoftWrap: true, NoFolding: true,
+		Font: histFont, LineHeight: 22.0 / 13, Label: locales.FullText()}
+}
+
+// compareShows is what the comparison shows.
+type compareShows struct {
+	versionID string
+	mode      int
+	loaded    bool
+	none      bool
+	single    bool
+	current   bool
+}
+
+func (a *App) compareShowing() compareShows {
+	h := &a.history
+	k := compareShows{loaded: h.loaded, none: len(h.versions) == 0, single: len(h.versions) <= 1, current: h.sel == 0}
+	if v := h.selected(); v != nil {
+		k.versionID = v.ID
+	}
+	if h.mode != nil {
+		k.mode = h.mode.Get()
+	}
+	return k
 }
 
 // compareView takes the editor's place while the history shows.
-func (a *App) compareView(c *ui.Context) {
+func (a *App) compareView() {
 	h := &a.history
-	p := a.pal
-	now := time.Now()
-	loc := i18n.Locale()
-	v := h.selected()
-	single := h.loaded && len(h.versions) <= 1
-
-	if v != nil && h.builtID != v.ID {
-		h.builtID = v.ID
-		// Masked, as lists are, and compared as snippets rather than files:
-		// no "No newline at end of file" notes. Copy and restore use the
-		// versions' own text.
-		old := editor.NewBuffer(diffText(v.Body))
-		cur := editor.NewBuffer(diffText(h.tab.Body()))
-		h.diff = &editor.DiffState{
-			Old: old, New: cur, Layout: editor.DiffUnified, Indicators: editor.DiffClassic,
-			Wrap: true, Font: ui.Font{Family: theme.MonoEditor, Size: 13, Features: theme.NoLigatures}, LineHeight: 22.0 / 13, ContextLines: 3,
-		}
-		h.full = &editor.State{Buffer: old, ReadOnly: true, SoftWrap: true, NoFolding: true,
-			Font: ui.Font{Family: theme.MonoEditor, Size: 13, Features: theme.NoLigatures}, LineHeight: 22.0 / 13, Label: locales.FullText()}
-	}
-
-	ui.Column(c.Key("compare")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-		ui.Row(c).Height(44).Gap(12).AlignItems(ui.Center).Padding(0, 20).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Line).Children(func() {
-			switch {
-			case v == nil:
-			case h.sel == 0:
-				ui.Text(c, locales.CurrentAt(versionTime(now, v.CreatedAt, loc))).FontSize(12.5).FontWeight(500)
-			default:
-				ui.Text(c, locales.CompareHead(versionTime(now, v.CreatedAt, loc), h.reasonLabel(h.sel, now, loc))).
-					FontSize(12.5).FontWeight(500).SingleLine().Shrink(1)
-				if h.diff != nil && h.mode == modeDiff {
-					ui.Text(c, locales.ChangesCount(len(h.diff.Hunks()))).FontSize(12.5).TextColor(p.Muted).FontFeatures("tnum")
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Stretch)).Children(func() {
+		ui.Row().Style(s.Height(44), s.Gap(12), s.Align(s.Center), s.Padding(0, 20), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Line)).Children(func() {
+			ui.DynamicOn(func() compareShows { a.follow(); return a.compareShowing() }, func(k compareShows) {
+				v := h.selected()
+				now, loc := time.Now(), i18n.Locale()
+				switch {
+				case v == nil:
+				case k.current:
+					ui.Text(locales.CurrentAt(versionTime(now, v.CreatedAt, loc))).Style(s.FontSize(12.5), s.FontWeight(s.Medium))
+				default:
+					h.build()
+					ui.Text(locales.CompareHead(versionTime(now, v.CreatedAt, loc), h.reasonLabel(h.sel, now, loc))).
+						Style(s.FontSize(12.5), s.FontWeight(s.Medium), shrinkText)
+					if d := h.diff; d != nil && k.mode == modeDiff {
+						ui.Text(func() string { return locales.ChangesCount(len(d.Hunks())) }).Style(s.FontSize(12.5), muted, tnum)
+					}
 				}
-			}
-			ui.Spacer(c)
-			if v != nil && h.sel > 0 {
-				ui.Segmented(c.Key("mode"), &h.mode, locales.DiffMode(), locales.FullText())
+				ui.Spacer()
+				if v != nil && !k.current {
+					ui.Segmented(h.mode, locales.DiffMode(), locales.FullText())
+				}
+			})
+		})
+		ui.DynamicOn(func() compareShows { a.follow(); return a.compareShowing() }, func(k compareShows) {
+			switch {
+			case !k.loaded:
+				ui.Spacer()
+			case k.none || k.single:
+				a.historyEmpty(k.none)
+			case k.current || k.mode == modeFull:
+				h.build()
+				h.full.Theme = editorTheme
+				editor.View(h.full).Style(s.Grow(1), fillW)
+			default:
+				h.build()
+				h.diff.Theme = diffTheme
+				editor.DiffView(h.diff).Style(s.Grow(1), fillW)
 			}
 		})
-		switch {
-		case !h.loaded:
-			ui.Spacer(c)
-		case len(h.versions) == 0 || single:
-			a.historyEmpty(c, len(h.versions) == 0)
-		case h.sel == 0 || h.mode == modeFull:
-			h.full.Theme = a.tab().ed.Theme
-			editor.View(c.Key("full-"+v.ID), h.full).Grow(1).FillWidth()
-		default:
-			th := editor.DefaultTheme(c.Theme())
-			th.Background, th.Text = p.Bg, p.Text
-			th.Added, th.Deleted = p.AddText, p.DelText
-			h.diff.Theme = th
-			editor.DiffView(c.Key("diff-"+v.ID), h.diff).Grow(1).FillWidth()
-		}
 	})
 }
 
-func (a *App) tab() *Tab { return a.history.tab }
-
-func (a *App) historyEmpty(c *ui.Context, none bool) {
-	p := a.pal
-	ui.Column(c).Grow(1).Gap(8).Padding(32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Icon(c, iconHistory).Size(28, 28).TextColor(p.Faint)
+func (a *App) historyEmpty(none bool) {
+	ui.Column().Style(s.Grow(1), s.Gap(8), s.Padding(32), centered).Children(func() {
+		ui.Icon(iconHistory).Style(s.Size(28, 28), faint)
 		title := locales.SingleTitle()
 		if none {
 			title = locales.NoVersionsTitle()
 		}
-		ui.Text(c, title).FontSize(14).FontWeight(600)
-		ui.Text(c, locales.SingleBody()).FontSize(12.5).LineHeight(1.5).TextColor(p.Muted).MaxWidth(360).TextAlign(ui.Center)
+		ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold))
+		ui.Text(locales.SingleBody()).Style(s.FontSize(12.5), s.LineHeight(1.5), muted, s.MaxWidth(360), s.TextAlign(s.Center))
 	})
 }
+
+var (
+	drawer   = s.Of(s.Width(HistoryWidth), s.NoShrink(true), s.Align(s.Stretch), s.Background(p.Side), s.BorderWidth(0, 0, 0, 1), s.BorderColor(p.Line))
+	wideBtn  = s.Of(row, centered, s.Grow(1), s.Height(32), s.Radius(8))
+	versionB = s.Of(s.Direction(s.Vertical), s.Justify(s.Start), s.Align(s.Stretch), s.Gap(4), s.Padding(8, 12), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Transparent), hoverChrome)
+)
 
 // historyDrawer is the list of versions on the right, newest first.
-func (a *App) historyDrawer(c *ui.Context) {
+func (a *App) historyDrawer() {
 	h := &a.history
-	p := a.pal
-	now := time.Now()
-	loc := i18n.Locale()
-	single := len(h.versions) <= 1
-	ui.Column(c.Key("history")).Width(HistoryWidth).AlignItems(ui.Stretch).
-		Background(p.Side).BorderWidth(0, 0, 0, 1).BorderColor(p.Line).Role(ui.RoleDialog).Label(locales.HistoryTitle()).
-		Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Start).Padding(12, 16).BorderWidth(0, 0, 1, 0).BorderColor(p.Line).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-					ui.Text(c, locales.HistoryTitle()).FontSize(13.5).FontWeight(600).Role(ui.RoleHeading)
-					ui.Text(c, locales.HistorySub()).FontSize(12).LineHeight(17.0 / 12).TextColor(p.Muted)
-				})
-				// Pulled up so the × lines up with the title rather than below it.
-				if a.iconButton(c, "close", iconClose, locales.CloseHistory(), "").Margin(-5, -6, 0, 0).Clicked() {
-					a.CloseHistory()
-				}
+	c := ui.Current()
+	ui.Column().Style(drawer).Role(ui.RoleDialog).Label(locales.HistoryTitle()).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Start), s.Padding(12, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Line)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
+				ui.Text(locales.HistoryTitle()).Style(s.FontSize(13.5), s.FontWeight(s.Semibold)).Role(ui.RoleHeading)
+				ui.Text(locales.HistorySub()).Style(s.FontSize(12), s.LineHeight(17.0/12), muted)
 			})
-			ui.Scroll(c.Key("versions")).Column().Grow(1).Shrink(1).AlignItems(ui.Stretch).Gap(4).Padding(8).
-				Role(ui.RoleListBox).Label(locales.VersionsList()).Children(func() {
-				for i := range h.versions {
-					a.versionItem(c, i, now, loc)
-				}
-			})
-			ui.Column(c).Gap(8).Padding(12, 16, 16, 16).BorderWidth(1, 0, 0, 0).BorderColor(p.Line).Children(func() {
-				ui.Row(c).Gap(8).Children(func() {
-					canRestore := !single && h.sel > 0
-					rb := ui.ButtonBase(c.Key("restore")).Row().AlignItems(ui.Center).Justify(ui.Center).Grow(1).Height(32).Radius(8).
-						Label(locales.RestoreVersion()).Disabled(!canRestore).DimDisabled(false)
-					fg := a.acc.OnAccent
-					if canRestore {
-						rb.Background(a.acc.Accent)
-						if rb.Hovered() {
-							rb.Background(c.Theme().AccentHover)
-						}
-					} else {
-						rb.Background(p.Badge)
-						fg = p.Faint
-					}
-					rb.Children(func() {
-						ui.Text(c, locales.RestoreVersion()).FontSize(13).FontWeight(500).TextColor(fg)
-					})
-					if rb.Clicked() {
-						a.RestoreSelected(c.Now())
-					}
-					cb := ui.ButtonBase(c.Key("copyv")).Row().AlignItems(ui.Center).Justify(ui.Center).Grow(1).Height(32).Radius(8).Border(1, p.BtnLine).Background(p.Btn).
-						Label(locales.CopyVersion()).Disabled(h.selected() == nil).DimDisabled(false)
-					if cb.Hovered() {
-						cb.Background(p.Chrome)
-					}
-					cfg := p.Text
-					if h.selected() == nil {
-						cfg = p.Faint
-					}
-					cb.Children(func() {
-						ui.Text(c, locales.CopyVersion()).FontSize(13).TextColor(cfg)
-					})
-					if cb.Clicked() {
-						a.CopyVersion()
-						c.Announce(locales.CopiedAnnounce())
-					}
-				})
-				ui.Text(c, locales.RestoreNote()).FontSize(11.5).LineHeight(17.0 / 11.5).TextColor(p.Muted)
-			})
+			// Pulled up so the × lines up with the title rather than below it.
+			a.iconButton(iconClose, locales.CloseHistory(), "").Style(s.Margin(-5, -6, 0, 0)).OnClick(a.CloseHistory)
 		})
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.Align(s.Stretch), s.Gap(4), s.Padding(8)).
+			Role(ui.RoleListBox).Label(locales.VersionsList()).Children(func() {
+			ui.For(func() []versionRow { a.follow(); return append([]versionRow(nil), h.versions...) },
+				func(v versionRow) string { return v.ID }, func(v versionRow) { a.versionItem(v) })
+		})
+		ui.Column().Style(s.Gap(8), s.Padding(12, 16, 16, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Line)).Children(func() {
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				canRestore := func() bool { a.follow(); return len(h.versions) > 1 && h.sel > 0 }
+				accent := a.accentOf(func(x accentShades) s.Color { return x.Accent })
+				ui.ButtonBase().Style(wideBtn, s.Background(p.Badge), s.When(canRestore, s.Hover(s.Background(s.Palette.AccentHover))),
+					s.Background(func() s.Color {
+						if canRestore() {
+							return accent()
+						}
+						return p.Badge
+					})).
+					Label(locales.RestoreVersion()).Disabled(func() bool { return !canRestore() }).Children(func() {
+					ui.Text(locales.RestoreVersion()).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(func() s.Color {
+						if canRestore() {
+							return a.acc().OnAccent
+						}
+						return p.Faint
+					}))
+				}).OnClick(func() { a.RestoreSelected(a.now()) })
+				hasSel := func() bool { a.follow(); return h.selected() != nil }
+				ui.ButtonBase().Style(wideBtn, s.BorderWidth(1), s.BorderColor(p.BtnLine), s.Background(p.Btn), hoverChrome).
+					Label(locales.CopyVersion()).Disabled(func() bool { return !hasSel() }).Children(func() {
+					ui.Text(locales.CopyVersion()).Style(s.FontSize(13), s.TextColor(func() s.Color {
+						if hasSel() {
+							return p.Text
+						}
+						return p.Faint
+					}))
+				}).OnClick(func() {
+					a.CopyVersion()
+					c.Announce(locales.CopiedAnnounce())
+				})
+			})
+			ui.Text(locales.RestoreNote()).Style(small115, s.LineHeight(17.0/11.5), muted)
+		})
+	})
 }
 
-func (a *App) versionItem(c *ui.Context, i int, now time.Time, loc string) {
+func (a *App) versionItem(v versionRow) {
 	h := &a.history
-	p := a.pal
-	v := h.versions[i]
-	sel := i == h.sel
-	row := ui.ButtonBase(c.Key(v.ID)).Column().AlignItems(ui.Stretch).Gap(4).Padding(8, 12).Radius(8).
-		Border(1, ui.Transparent).Role(ui.RoleOption).Selected(sel).PositionInSet(i+1, len(h.versions))
-	switch {
-	case sel:
-		row.Background(p.Bg).Border(1, a.acc.SelLine)
-	case row.Hovered():
-		row.Background(p.Chrome)
+	index := func() int {
+		for i, x := range h.versions {
+			if x.ID == v.ID {
+				return i
+			}
+		}
+		return -1
 	}
-	when := versionTime(now, v.CreatedAt, loc)
-	if i == 0 {
-		when = locales.CurrentAt(when)
+	sel := func() bool { a.follow(); return index() == h.sel }
+	labels := func() (when, reason, delta string) {
+		a.follow()
+		i := index()
+		if i < 0 {
+			return "", "", ""
+		}
+		now, loc := time.Now(), i18n.Locale()
+		when = versionTime(now, v.CreatedAt, loc)
+		if i == 0 {
+			when = locales.CurrentAt(when)
+		}
+		reason = h.reasonLabel(i, now, loc)
+		delta = locales.LinesChanged(v.LinesChanged)
+		if i == len(h.versions)-1 {
+			delta = locales.FirstLines(lineCount(v.Body))
+		}
+		return
 	}
-	reason := h.reasonLabel(i, now, loc)
-	delta := locales.LinesChanged(v.LinesChanged)
-	if i == len(h.versions)-1 {
-		delta = locales.FirstLines(lineCount(v.Body))
-	}
-	row.Label(when + ", " + reason + ", " + delta)
-	row.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, when).FontSize(13).FontWeight(500).TextColor(p.Text).FontFeatures("tnum").NoWrap()
-			ui.Text(c, reason).FontSize(11).TextColor(p.Muted).Background(p.Badge).Radius(4).Padding(1, 4).NoWrap()
-			ui.Spacer(c)
-			ui.Text(c, delta).FontSize(11.5).TextColor(p.Muted).NoWrap()
+	ui.ButtonBase().Style(versionB, s.When(sel, s.Background(p.Bg), s.Hover(s.Background(p.Bg))),
+		s.BorderColor(func() s.Color {
+			if sel() {
+				return a.acc().SelLine
+			}
+			return s.Transparent
+		})).Role(ui.RoleOption).AccessSelected(sel).
+		Label(func() string { w, r, d := labels(); return w + ", " + r + ", " + d }).
+		OnClick(func() {
+			if i := index(); i >= 0 {
+				a.selectVersion(i)
+			}
+		}).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string { w, _, _ := labels(); return w }).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(p.Text), tnum, s.NoWrap(true))
+			ui.Text(func() string { _, r, _ := labels(); return r }).Style(s.FontSize(11), muted, s.Background(p.Badge), s.Radius(4), s.Padding(1, 4), s.NoWrap(true))
+			ui.Spacer()
+			ui.Text(func() string { _, _, d := labels(); return d }).Style(small115, muted, s.NoWrap(true))
 		})
 		if v.peek != "" {
-			ui.Text(c, v.peek).FontSize(11.5).Font(monoFont).FontFeatures(monoFeatures...).TextColor(p.Muted).SingleLine()
+			ui.Text(v.peek).Style(small115, mono, muted, s.SingleLine(true))
 		}
 	})
-	if row.Clicked() {
-		h.sel = i
-	}
 }

@@ -1,6 +1,11 @@
 // Package appui is Lastab's native UI: the tab bar, the editor, the status
 // bar and the recent switcher, drawn by MyGo. It calls the business layer
 // directly; slow work runs off the main thread through Deps.Async.
+//
+// The views run once (MyGo's retained UI). The app's state is plain Go,
+// changed by handlers and by what Async hands back; each change ends with
+// a.changed(), which bumps the signal rev. Bindings and Dynamic parts that
+// show that state read rev, so they run again after any change.
 package appui
 
 import (
@@ -17,7 +22,6 @@ import (
 
 	"github.com/momaek/lastab/internal/snippet"
 	"github.com/momaek/lastab/internal/store"
-	"github.com/momaek/lastab/internal/theme"
 	"github.com/momaek/lastab/internal/todo"
 )
 
@@ -40,7 +44,8 @@ type Deps struct {
 	Service   *snippet.Service
 	Clipboard Clipboard
 	// Async runs work off the main thread, then the function it returns on
-	// the main thread, drawing a new frame. Tests run both at once.
+	// the main thread. Tests run both at once. Nil runs the work on a
+	// goroutine and posts the result to the window (ui.Context.Post).
 	Async func(work func() (apply func()))
 	// Recovered says the last run ended abnormally.
 	Recovered bool
@@ -75,8 +80,8 @@ type Tab struct {
 	// sidebar and the switcher list tabs by it, newest first.
 	touchedAt time.Time
 
-	seenVer   uint64    // buffer version last seen by tick
-	editedAt  time.Time // frame time of the last edit
+	seenVer   uint64    // buffer version last seen by keep
+	editedAt  time.Time // window time of the last edit
 	savedVer  uint64    // version on disk (or blank and skipped)
 	failedVer uint64    // version whose save failed; retried on the next edit
 	snapVer   uint64    // version recorded in history
@@ -88,6 +93,9 @@ type Tab struct {
 
 	charsVer uint64
 	chars    int
+
+	// watched is set once a Watch follows this tab's buffer.
+	watched bool
 }
 
 func (t *Tab) buf() *editor.Buffer { return t.ed.Buffer }
@@ -125,21 +133,25 @@ type App struct {
 	prefs          prefsPage
 	history        history
 	toast          *toast
-	// frameNow is the time of the frame being built, by the window's clock.
-	frameNow time.Time
 	// pendingHistory opens the history of this snippet once its tab opens.
 	pendingHistory string
 
 	sidebarHidden bool
-	// scrollActive brings the active tab into view in the sidebar, once.
-	scrollActive bool
-	lastActive   *Tab
 
-	// focusEditor asks the next frame to focus the active editor.
+	// focusEditor asks for the active editor (or to-do list) to take the
+	// focus once it shows.
 	focusEditor bool
-	// pal and acc are the frame's palette and accent shades.
-	pal *theme.Palette
-	acc theme.Derived
+
+	// rev counts the changes of the app's state, for the views to follow.
+	rev *ui.Signal[int]
+	// accent is the accent's shades, set as the accent changes.
+	accent *ui.Signal[accentShades]
+	// c is the window's context once the view ran; nil before.
+	c *ui.Context
+	// keeping is the pending run of keep, or nil.
+	keeping func()
+	// timers are the app's other pending timers, by what they are for.
+	timers map[string]func()
 }
 
 // New returns the app with one blank tab; Load restores the workspace.
@@ -147,9 +159,82 @@ func New(d Deps) *App {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	a := &App{d: d, recovered: d.Recovered, focusEditor: true, settings: DefaultSettings()}
+	a := &App{d: d, recovered: d.Recovered, focusEditor: true, settings: DefaultSettings(),
+		rev: ui.NewSignal(0), timers: map[string]func(){}}
+	a.accent = ui.NewSignal(shadesOf(d.Accent))
 	a.tabs = []*Tab{a.blankTab(store.KindText)}
 	return a
+}
+
+// changed tells the views the app's state changed. Handlers and what Async
+// hands back call it after they change the state; it also has the keeping
+// look again at what to write.
+func (a *App) changed() {
+	a.rev.Update(func(n int) int { return n + 1 })
+	a.poke()
+}
+
+// follow reads rev, so that the binding, memo or Dynamic part running runs
+// again after any change of the app's state.
+func (a *App) follow() { a.rev.Get() }
+
+// now is the window's time: its clock, which a Tester moves as the test
+// advances it, or the wall clock before the window shows.
+func (a *App) now() time.Time {
+	if a.c != nil {
+		return a.c.Now()
+	}
+	return time.Now()
+}
+
+// after runs fn on the window's clock in d, replacing the timer of the same
+// name. Before the window shows, it does nothing.
+func (a *App) after(name string, d time.Duration, fn func()) {
+	a.cancelTimer(name)
+	if a.c == nil {
+		return
+	}
+	a.timers[name] = a.c.After(d, func() {
+		delete(a.timers, name)
+		fn()
+	})
+}
+
+func (a *App) cancelTimer(name string) {
+	if cancel := a.timers[name]; cancel != nil {
+		cancel()
+		delete(a.timers, name)
+	}
+}
+
+// async runs work off the main thread and its result on it, then tells the
+// views.
+func (a *App) async(work func() func()) {
+	if a.d.Async != nil {
+		a.d.Async(func() func() {
+			apply := work()
+			return func() {
+				if apply != nil {
+					apply()
+				}
+				a.changed()
+			}
+		})
+		return
+	}
+	c := a.c
+	go func() {
+		apply := work()
+		if c == nil {
+			return
+		}
+		c.Post(func() {
+			if apply != nil {
+				apply()
+			}
+			a.changed()
+		})
+	}()
 }
 
 func (a *App) ctx() context.Context { return context.Background() }
@@ -190,7 +275,7 @@ func (a *App) newEditor(body string) *editor.State {
 		Indent:      editor.IndentTabs,
 	}
 	a.styleEditor(st)
-	st.OnInput = func(ev ui.InputEvent) bool { return a.editorInput(st, ev) }
+	st.OnInput = func(ev editor.InputEvent) bool { return a.editorInput(st, ev) }
 	return st
 }
 
@@ -198,8 +283,8 @@ func (a *App) newEditor(body string) *editor.State {
 // line breaks the ending of the line they go into, so CRLF text pasted
 // into a blank snippet would turn into LF. Into an empty buffer, the
 // clipboard's text is loaded as it is instead.
-func (a *App) editorInput(st *editor.State, ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputCommand || ev.Text != "paste" || a.d.Clipboard == nil {
+func (a *App) editorInput(st *editor.State, ev editor.InputEvent) bool {
+	if ev.Kind != editor.InputCommand || ev.Text != "paste" || a.d.Clipboard == nil {
 		return false
 	}
 	if st.Buffer.Len() != 0 {
@@ -211,6 +296,7 @@ func (a *App) editorInput(st *editor.State, ev ui.InputEvent) bool {
 	}
 	st.Buffer.Set(text)
 	st.GoTo(st.Buffer.Pos(st.Buffer.Len()))
+	a.changed()
 	return true
 }
 
@@ -224,6 +310,7 @@ func (a *App) Load() error {
 	if a.d.Accent == "" {
 		a.d.Accent = set.Accent
 	}
+	a.accent.Set(shadesOf(a.d.Accent))
 	for _, t := range a.tabs {
 		a.styleEditor(t.ed)
 	}
@@ -244,6 +331,7 @@ func (a *App) Load() error {
 	}
 	a.Resort()
 	a.focusEditor = true
+	a.changed()
 	return nil
 }
 
@@ -260,6 +348,7 @@ func (a *App) NewTab(kind store.Kind) {
 	a.active = len(a.tabs) - 1
 	a.Resort()
 	a.focusEditor = true
+	a.changed()
 }
 
 // Resort orders the tabs by last activity. It runs at settle points, as
@@ -273,6 +362,7 @@ func (a *App) Resort() {
 	cur := a.Active()
 	slices.SortStableFunc(a.tabs, func(x, y *Tab) int { return y.touchedAt.Compare(x.touchedAt) })
 	a.active = slices.Index(a.tabs, cur)
+	a.changed()
 }
 
 // Activate switches to tab i.
@@ -285,6 +375,7 @@ func (a *App) Activate(i int) {
 	a.Resort()
 	a.focusEditor = true
 	a.persistOrder()
+	a.changed()
 }
 
 // leave saves the tab at once and records a version, as the user switches
@@ -296,7 +387,7 @@ func (a *App) leave(t *Tab) {
 	}
 	id, body := t.id, t.Body()
 	t.snapVer = t.buf().Version()
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if _, err := a.d.Service.Snapshot(a.ctx(), id, body, store.ReasonSwitch); err != nil {
 			a.d.Log.Error("snapshot", "err", err)
 		}
@@ -332,7 +423,8 @@ func (a *App) CloseTab(i int) {
 	dirty := t.buf().Version() != t.savedVer
 	id, rev, kind := t.id, t.rev, t.kind
 	order, activeID := a.order()
-	a.d.Async(func() func() {
+	a.changed()
+	a.async(func() func() {
 		ctx := a.ctx()
 		svc := a.d.Service
 		var err error
@@ -377,7 +469,7 @@ func (a *App) order() ([]string, string) {
 
 func (a *App) persistOrder() {
 	ids, active := a.order()
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if err := a.d.Service.Reorder(a.ctx(), ids, active); err != nil {
 			a.d.Log.Error("reorder", "err", err)
 		}
@@ -386,30 +478,60 @@ func (a *App) persistOrder() {
 }
 
 // CopyAll copies the active snippet's body, only the body, with its line
-// endings, and records a version.
+// endings, and records a version. The button says Copied for CopiedFor.
 func (a *App) CopyAll(now time.Time) {
 	t := a.Active()
 	body := t.Body()
 	if a.d.Clipboard != nil {
 		a.d.Clipboard.WriteText(body)
 	}
-	a.copiedUntil = now.Add(CopiedFor)
+	a.markCopied(now)
 	if t.kind == store.KindTodo {
 		a.copiedItems = len(todo.Parse(body))
 	}
 	if t.id != "" {
 		id := t.id
-		a.d.Async(func() func() {
+		a.async(func() func() {
 			a.d.Service.Snapshot(a.ctx(), id, body, store.ReasonCopy)
 			return nil
 		})
 	}
 }
 
-// tick keeps every tab: writes bodies once typing pauses, makes titles and
-// records versions. It runs each frame and asks for the frames it needs.
-func (a *App) tick(c *ui.Context) {
-	now := c.Now()
+// markCopied has the copy buttons say Copied until CopiedFor from now.
+func (a *App) markCopied(now time.Time) {
+	a.copiedUntil = now.Add(CopiedFor)
+	a.after("copied", CopiedFor, a.changed)
+	a.changed()
+}
+
+// copied reports whether the copy buttons say Copied.
+func (a *App) copied() bool { return a.now().Before(a.copiedUntil) }
+
+// poke has keep run as soon as the handler running returns: after an edit,
+// a switch, a save that came back.
+func (a *App) poke() {
+	if a.c == nil {
+		return
+	}
+	if a.keeping != nil {
+		a.keeping()
+	}
+	a.keeping = a.c.After(0, a.keep)
+}
+
+// keep keeps every tab: writes bodies once typing pauses, makes titles and
+// records versions. It runs after each change, and again when the next of
+// its delays is due, so the window rests while nothing waits.
+func (a *App) keep() {
+	a.keeping = nil
+	now := a.now()
+	next := time.Duration(-1)
+	wait := func(d time.Duration) {
+		if next < 0 || d < next {
+			next = d
+		}
+	}
 	for i, t := range a.tabs {
 		v := t.buf().Version()
 		if v != t.seenVer {
@@ -419,30 +541,30 @@ func (a *App) tick(c *ui.Context) {
 			t.touchedAt = t.modifiedAt
 		}
 		if v != t.savedVer && !t.saving && v != t.failedVer {
-			if wait := SaveDelay - now.Sub(t.editedAt); wait <= 0 || t.flushNow {
+			if d := SaveDelay - now.Sub(t.editedAt); d <= 0 || t.flushNow {
 				a.save(t, i)
 			} else {
-				c.After(wait)
+				wait(d)
 			}
 		}
 		t.flushNow = false
 		if t.id != "" && t.wantTitle && !t.titling && !t.saving {
-			if wait := TitleDelay - now.Sub(t.editedAt); wait <= 0 {
+			if d := TitleDelay - now.Sub(t.editedAt); d <= 0 {
 				a.makeTitle(t)
 			} else {
-				c.After(wait)
+				wait(d)
 			}
 		}
 		if t.id != "" && v == t.savedVer && t.snapVer != v && !t.saving {
-			if wait := SnapshotDelay - now.Sub(t.editedAt); wait <= 0 {
+			if d := SnapshotDelay - now.Sub(t.editedAt); d <= 0 {
 				a.snapshot(t, store.ReasonPaused)
 			} else {
-				c.After(wait)
+				wait(d)
 			}
 		}
 	}
-	if !a.copiedUntil.IsZero() && now.Before(a.copiedUntil) {
-		c.After(a.copiedUntil.Sub(now))
+	if next >= 0 && a.c != nil {
+		a.keeping = a.c.After(next, a.keep)
 	}
 }
 
@@ -457,7 +579,7 @@ func (a *App) save(t *Tab, position int) {
 		}
 		t.saving = true
 		kind := t.kind
-		a.d.Async(func() func() {
+		a.async(func() func() {
 			sn, err := svc.Create(a.ctx(), kind, body, position)
 			return func() {
 				t.saving = false
@@ -475,7 +597,7 @@ func (a *App) save(t *Tab, position int) {
 	}
 	t.saving = true
 	id, rev := t.id, t.rev
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		res, err := svc.SaveBody(a.ctx(), id, body, rev)
 		if errors.Is(err, store.ErrConflict) {
 			// Only this window writes; a conflict means an earlier write
@@ -503,13 +625,14 @@ func (a *App) save(t *Tab, position int) {
 func (a *App) Retry(t *Tab) {
 	t.failedVer = 0
 	t.flushNow = true
+	a.changed()
 }
 
 func (a *App) makeTitle(t *Tab) {
 	t.titling = true
 	t.wantTitle = false
 	id := t.id
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		title, src, err := a.d.Service.UpdateTitle(a.ctx(), id)
 		return func() {
 			t.titling = false
@@ -525,7 +648,7 @@ func (a *App) makeTitle(t *Tab) {
 func (a *App) snapshot(t *Tab, reason store.Reason) {
 	t.snapVer = t.buf().Version()
 	id, body := t.id, t.Body()
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if _, err := a.d.Service.Snapshot(a.ctx(), id, body, reason); err != nil {
 			a.d.Log.Error("snapshot", "err", err)
 		}
@@ -586,25 +709,27 @@ func charCount(t *Tab) int {
 const RecoveredFor = 8 * time.Second
 
 // recoveredShowing reports whether the quiet notice of a recovery shows: a
-// few seconds after launch, or until the first edit.
-func (a *App) recoveredShowing(c *ui.Context) bool {
+// few seconds after the window opens, or until the first edit.
+func (a *App) recoveredShowing() bool {
 	if !a.recovered {
 		return false
-	}
-	now := c.Now()
-	if a.recoveredUntil.IsZero() {
-		a.recoveredUntil = now.Add(RecoveredFor)
 	}
 	for _, t := range a.tabs {
 		if t.buf().Version() != t.savedVer || !t.editedAt.IsZero() {
 			a.recovered = false
 		}
 	}
-	if !now.Before(a.recoveredUntil) {
+	if !a.recoveredUntil.IsZero() && !a.now().Before(a.recoveredUntil) {
 		a.recovered = false
 	}
-	if a.recovered {
-		c.After(a.recoveredUntil.Sub(now))
-	}
 	return a.recovered
+}
+
+// startRecovered starts the notice's time as the window opens.
+func (a *App) startRecovered() {
+	if !a.recovered {
+		return
+	}
+	a.recoveredUntil = a.now().Add(RecoveredFor)
+	a.after("recovered", RecoveredFor, a.changed)
 }

@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"slices"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/momaek/lastab/internal/install"
@@ -117,7 +116,7 @@ func LoadSettings(ctx context.Context, st *store.Store) (Settings, error) {
 // saveSetting writes one setting off the main thread.
 func (a *App) saveSetting(key string, v any) {
 	st := a.d.Service.Store
-	a.d.Async(func() func() {
+	a.async(func() func() {
 		if err := st.SetSetting(a.ctx(), key, v); err != nil {
 			a.d.Log.Error("save setting", "key", key, "err", err)
 		}
@@ -140,6 +139,7 @@ func (a *App) SetAppearance(mode string) {
 		a.d.Platform.SetAppearance(mode)
 	}
 	a.saveSetting(store.SettingAppearance, mode)
+	a.changed()
 }
 
 // SetLanguage follows the system or fixes the interface language, at once.
@@ -153,13 +153,16 @@ func (a *App) SetLanguage(lang string) {
 		a.d.Platform.SetLanguage(tag)
 	}
 	a.saveSetting(store.SettingLanguage, lang)
+	a.changed()
 }
 
 // SetAccent changes the accent color, at once.
 func (a *App) SetAccent(hex string) {
 	a.settings.Accent = hex
 	a.d.Accent = hex
+	a.accent.Set(shadesOf(hex))
 	a.saveSetting(store.SettingAccent, hex)
+	a.changed()
 }
 
 // SetEditorFont changes the editors' font and size, at once.
@@ -171,6 +174,7 @@ func (a *App) SetEditorFont(family string, size float32) {
 	}
 	a.saveSetting(store.SettingEditorFont, family)
 	a.saveSetting(store.SettingEditorSize, a.settings.EditorSize)
+	a.changed()
 }
 
 func (a *App) styleEditor(st *editor.State) {
@@ -178,9 +182,12 @@ func (a *App) styleEditor(st *editor.State) {
 	if family == "" {
 		family = "monospace" // the system's monospaced font
 	}
-	st.Font = ui.Font{Family: family, Size: a.settings.EditorSize, Features: theme.NoLigatures}
+	st.Font = editor.Font{Family: family, Size: a.settings.EditorSize, Features: theme.NoLigatures}
 	st.LineHeight = theme.EditorLineHeight / theme.EditorFontSize
 	st.Bindings = a.editorBindings()
+	if a.c != nil {
+		st.Refresh()
+	}
 }
 
 // SetOpenAtLogin starts Lastab when the user logs in, or stops it.
@@ -192,6 +199,7 @@ func (a *App) SetOpenAtLogin(on bool) error {
 	}
 	a.settings.OpenAtLogin = on
 	a.saveSetting(store.SettingOpenAtLogin, on)
+	a.changed()
 	return nil
 }
 
@@ -199,6 +207,7 @@ func (a *App) SetOpenAtLogin(on bool) error {
 func (a *App) SetHoldHint(on bool) {
 	a.settings.HoldHint = on
 	a.saveSetting(store.SettingHoldHint, on)
+	a.changed()
 }
 
 // SetTray shows or hides the icon in the menu bar or notification area.
@@ -208,24 +217,28 @@ func (a *App) SetTray(on bool) {
 		a.d.Platform.SetTray(on)
 	}
 	a.saveSetting(store.SettingTray, on)
+	a.changed()
 }
 
 // SetAgentAccess lets the lastab CLI read snippets, or refuses it.
 func (a *App) SetAgentAccess(on bool) {
 	a.settings.AgentAccess = on
 	a.saveSetting(store.SettingAgentAccess, on)
+	a.changed()
 }
 
 // SetAgentMask masks secrets in what agents read, or not.
 func (a *App) SetAgentMask(on bool) {
 	a.settings.AgentMask = on
 	a.saveSetting(store.SettingAgentRaw, !on)
+	a.changed()
 }
 
 // SetAgentRename lets agents rename titles through `lastab retitle`, or not.
 func (a *App) SetAgentRename(on bool) {
 	a.settings.AgentRename = on
 	a.saveSetting(store.SettingAgentRename, on)
+	a.changed()
 }
 
 // ShortcutError explains why a shortcut wasn't taken.

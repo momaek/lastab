@@ -64,8 +64,8 @@ func TestRecoveredNoticeGoes(t *testing.T) {
 	h.tt.Type("kept")
 	h.settle()
 	// A new window over the same data, after a crash.
-	h2 := newHarness(t, path)
-	h2.app.recovered = true
+	recovered := func(d *Deps) { d.Recovered = true }
+	h2 := newHarnessWith(t, path, recovered)
 	h2.tt.Frame()
 	if !h2.tt.HasText("Restored after an unexpected quit") {
 		t.Fatalf("no notice: %q", h2.tt.Texts())
@@ -75,8 +75,7 @@ func TestRecoveredNoticeGoes(t *testing.T) {
 		t.Error("the notice stayed")
 	}
 	// The first edit takes it away sooner.
-	h3 := newHarness(t, path)
-	h3.app.recovered = true
+	h3 := newHarnessWith(t, path, recovered)
 	h3.tt.Frame()
 	h3.tt.Type("!")
 	h3.tt.Frame()
