@@ -93,7 +93,7 @@ Everything stays on your machine. Nothing is synced.
 
 The whole project is Go. The desktop framework is [MyGo](https://github.com/egoist/mygo), using its native UI (drawn with Metal on macOS and Direct3D 11 on Windows), so there's no WebView, Node or C compiler involved.
 
-You need Go 1.27.4. The MyGo CLI is pinned in `go.mod` as a Go tool.
+You need Go 1.27.5. The MyGo CLI is pinned in `go.mod` as a Go tool.
 
 ```bash
 go tool mygo doctor
