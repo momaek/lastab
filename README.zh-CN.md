@@ -93,7 +93,7 @@ lastab status
 
 整个项目只用 Go。桌面框架是 [MyGo](https://github.com/egoist/mygo)，界面使用它的原生 UI（macOS 上用 Metal 绘制，Windows 上用 Direct3D 11），不依赖 WebView、Node 或 C 编译器。
 
-需要 Go 1.27.4。MyGo CLI 以 Go tool 的形式锁定在 `go.mod` 中。
+需要 Go 1.27.5。MyGo CLI 以 Go tool 的形式锁定在 `go.mod` 中。
 
 ```bash
 go tool mygo doctor
